@@ -5,7 +5,7 @@
   const MODS = [['inicio', 'Inicio'], ['bitacora', 'Bitácora'], ['fotos', 'Fotos'], ['personal', 'Personal'], ['cantidades', 'Cantidades'], ['cronograma', 'Cronograma (fechas reales)'], ['avance', 'Avance'],
     ['actas', 'Actas'], ['adicionales', 'Adicionales'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario'], ['sst', 'SST'], ['documentos', 'Documentos'], ['admin', 'Administrador'], ['facturas', 'Facturas'], ['caja', 'Caja menor']];
   const PEST = [['usuarios', 'Usuarios'], ['permisos', 'Permisos por rol'], ['cargos', 'Cargos'], ['proyecto', 'Proyecto y parámetros'], ['presupuesto', 'Presupuesto y cronograma base'],
-    ['tablas', 'Tablas base'], ['festivos', 'Festivos'], ['temporales', 'Permisos temporales'], ['delegaciones', 'Delegaciones'], ['sstper', 'Periodicidad SST'], ['auditoria', 'Auditoría']];
+    ['tablas', 'Tablas base'], ['festivos', 'Festivos'], ['temporales', 'Permisos temporales'], ['delegaciones', 'Delegaciones'], ['sstper', 'Periodicidad SST'], ['correcciones', 'Solicitudes de corrección'], ['vercomo', 'Ver perfil como'], ['auditoria', 'Auditoría']];
   const guardarCfg = async (clave, valor) => { try { await J.api('config.guardar', { clave, valor }); J.st.config[clave] = valor; J.aviso('Guardado', 'verde'); } catch (e) { J.aviso(e.message, 'rojo'); } };
 
   J.PANTALLAS.admin = async (m, pest) => {
@@ -16,6 +16,7 @@
     await (P[pest] || P.usuarios)(c, esAdmin);
   };
   const P = {};
+  J.ADMIN_P = P;
   P.usuarios = async (c, adm) => {
     const r = await J.api('usuarios.listar');
     c.append(el('p', { class: 'ayuda' }, 'Cada persona tiene su usuario y clave. Al crearlo se asigna una clave temporal que la app obliga a cambiar en el primer ingreso. Los usuarios no se borran: se desactivan.'));

@@ -6,7 +6,7 @@
     trab: 'Elija el trabajador de la lista de la obra. Si no aparece, SST debe registrarlo en Personal.', doc: 'Se llena solo al elegir el trabajador.', cargo: 'Se llena solo al elegir el trabajador.',
     obra: 'Proyecto actual (se llena solo).', frente: 'Elija el frente de trabajo.', usuario: 'Su nombre (se llena solo con el usuario que diligencia).', consecutivo: 'Lo asigna la app al guardar.',
     firma: 'Toque "Firmar" y firme con el dedo. La firma queda con nombre, fecha y hora.', x: 'Marque si aplica.', item: 'Elija el ítem del presupuesto.', curso: 'Se llena solo con el nivel y vencimiento del curso de alturas.',
-    equipo: 'Escriba o elija el equipo.'
+    equipo: 'Elija el equipo del inventario: se llenan solos el serial, si es propio o alquilado, el proveedor, la devolución pactada y la garantía. Si no está en el inventario, escríbalo.'
   };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const fechaCO = s => { if (!s) return ''; const p = String(s).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -23,6 +23,22 @@
     const listaTrab = el('datalist', { id: 'dl-trab' }, trabajadores.map(t => el('option', { value: nomTrab(t) })));
     cont.append(listaTrab);
     const buscarTrab = n => trabajadores.find(t => nomTrab(t) === n);
+    const equipos = ctx.equipos || [], nomEq = e => e.descripcion + ((e.equipo || {}).serial ? ' · Serial ' + e.equipo.serial : '');
+    cont.append(el('datalist', { id: 'dl-equipos' }, equipos.map(e => el('option', { value: nomEq(e) }))));
+    /** Al elegir un equipo del inventario se llenan solos serial, propiedad (propio o alquilado), proveedor, devolución y garantía. */
+    function autollenarEquipo(obj, campos, nombre) {
+      const e = equipos.find(x => nomEq(x) === nombre || x.descripcion === nombre); if (!e) return;
+      const q = e.equipo || {}, g = q.garantia || {}, a = q.alquiler || {};
+      campos.forEach((c, j) => { const k = 'c' + j, l = c.l || '';
+        if (/serie/i.test(l)) obj[k] = q.serial || e.codigo || '';
+        else if (/propiedad|propio/i.test(l)) obj[k] = a.es === 'Sí' ? 'Alquilado' : 'Propio';
+        else if (/proveedor del alquiler/i.test(l)) obj[k] = a.es === 'Sí' ? (a.proveedor || '') : '';
+        else if (/devoluci/i.test(l)) obj[k] = a.es === 'Sí' ? (a.fin || '') : '';
+        else if (/garant[ií]a vigente/i.test(l)) obj[k] = g.tiene === 'Sí' && (!g.vence || g.vence >= (ctx.fecha || '')) ? 'Sí' : 'No';
+        else if (/garant[ií]a vence/i.test(l)) obj[k] = g.tiene === 'Sí' ? (g.vence || '') : '';
+      });
+      if (a.es === 'Sí' && a.fin && !a.devuelto && a.fin < (ctx.fecha || '')) window.JERL.aviso(e.descripcion + ': el alquiler debía devolverse el ' + fechaCO(a.fin) + '.', 'naranja');
+    }
     const ayuda = (txt) => el('div', { class: 'ayuda' }, txt);
     const valorDefecto = c => c.t === 'obra' ? (ctx.proyecto && ctx.proyecto.nombre) : c.t === 'usuario' ? ctx.usuario && ctx.usuario.nombre : c.t === 'f' && /fecha/i.test(c.l) && !/ingreso|armado|mantenimiento|fabricaci|vence|límite|cierre|fin prevista/i.test(c.l) ? ctx.fecha : c.def;
 
@@ -57,6 +73,7 @@
           } }, o)));
           return g;
         }
+        case 'equipo': return el('input', { list: 'dl-equipos', value: val || '', disabled: soloLectura, placeholder: equipos.length ? 'Elija el equipo del inventario o escríbalo' : 'Nombre del equipo', onchange: e => set(e.target.value) });
         case 'trab': return el('input', { list: 'dl-trab', value: val || '', disabled: soloLectura, placeholder: 'Nombre del trabajador', onchange: e => set(e.target.value) });
         case 'item': return el('select', { disabled: soloLectura, onchange: e => set(e.target.value) }, el('option', { value: '' }, '—'), (ctx.items || []).map(i => el('option', { value: i.item, selected: val === i.item }, i.item + ' ' + i.descripcion)));
         case 'frente': return el('select', { disabled: soloLectura, onchange: e => set(e.target.value) }, el('option', { value: '' }, '—'), (ctx.frentes || []).map(f => el('option', { value: f.nombre, selected: val === f.nombre }, f.nombre)), el('option', { value: 'Otro', selected: val === 'Otro' }, 'Otro'));
@@ -100,6 +117,7 @@
           s.campos.forEach((c, j) => {
             const ctl = control(c, v[k], 'c' + j, x => {
               if (c.t === 'trab') { const t = buscarTrab(x); if (t) s.campos.forEach((c2, j2) => { if (c2.t === 'doc') v[k]['c' + j2] = (t.tipoDoc || 'CC') + ' ' + t.documento; if (c2.t === 'cargo') v[k]['c' + j2] = t.cargo || ''; }); render.refrescar && render.refrescar(); }
+              if (c.t === 'equipo') { autollenarEquipo(v[k], s.campos, x); render.refrescar && render.refrescar(); }
             });
             sec.append(el('div', { class: 'campo' }, el('label', {}, c.l), ctl, ayuda(ayudaDe(c))));
           });
@@ -156,7 +174,7 @@
               const tarjeta = el('div', { class: 'fila' }, el('div', { class: 'fila-n' }, s.numerada || s.etiquetas ? String(n + 1) : '#' + (n + 1)));
               cols.forEach((c, j) => {
                 if (esEtq(c, j)) { tarjeta.append(el('div', { class: 'etq' + (c.t === 'etq2' ? ' etq2' : '') }, fila['c' + j] || '')); return; }
-                tarjeta.append(el('div', { class: 'campo mini' }, el('label', {}, c.t === 'chk' ? (fila._lbl || c.l) : c.l), control(c, fila, 'c' + j, x => { if (c.t === 'trab') { autollenar(fila, cols, x); dibujar(); } })));
+                tarjeta.append(el('div', { class: 'campo mini' }, el('label', {}, c.t === 'chk' ? (fila._lbl || c.l) : c.l), control(c, fila, 'c' + j, x => { if (c.t === 'trab') { autollenar(fila, cols, x); dibujar(); } if (c.t === 'equipo') { autollenarEquipo(fila, cols, x); dibujar(); } })));
               });
               if (s.agregar && !soloLectura && !s.etiquetas) tarjeta.append(el('button', { type: 'button', class: 'btn-x', title: 'Quitar fila', onclick: () => { v[k].splice(n, 1); dibujar(); } }, '×'));
               cajaF.append(tarjeta);

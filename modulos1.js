@@ -16,7 +16,7 @@
         const r = await J.api('login', { usuario: u.value, clave: c.value }, { texto: 'Ingresando…' });
         J.token = r.token; sessionStorage.setItem('jerl_token', r.token);
         if (r.cambiarClave) await cambiarClave(true);
-        await arrancar();
+        await J._arrancar();
       } catch (e) { J.aviso(e.message, 'rojo'); }
     };
     c.addEventListener('keydown', e => { if (e.key === 'Enter') entrar(); });
@@ -91,7 +91,7 @@
     await J.cargarInicio();
     if (!J.st.ejecutivo || J.st.ejecutivo.error) { m.append(el('div', { class: 'card error' }, 'No se pudo calcular el resumen: ' + ((J.st.ejecutivo || {}).error || 'sin datos'))); return; }
     const e = J.st.ejecutivo, a = e.avance, pe = e.personal, bi = e.bitacora, ec = e.economico, sm = semaforo(a.ejecutado, a.programado);
-    const colores = { 'amarillo': '#C9A100', 'naranja': '#E8710A', 'rojo': '#D32F2F', 'rojo oscuro': '#7F0000' };
+    const colores = { 'verde': '#2E7D32', 'amarillo': '#C9A100', 'naranja': '#E8710A', 'rojo': '#D32F2F', 'rojo oscuro': '#7F0000' };
     m.append(J.titulo('Resumen ejecutivo · ' + fechaCO(e.hoy), el('button', { class: 'btn sec', onclick: () => pdfResumen(e) }, 'Descargar resumen (PDF)')));
     m.append(el('div', { class: 'card ejecutivo' }, el('h2', {}, e.proyecto.nombre), el('p', { class: 'ayuda' }, e.proyecto.contratista + ' · ' + e.proyecto.ciudad + ' · Plazo propuesto: ' + fechaCO(e.proyecto.inicioProp) + ' a ' + fechaCO(e.proyecto.finProp) +
       ' · Día ' + e.proyecto.diasTranscurridos + ' de ' + e.proyecto.diasTotales + ' (faltan ' + e.proyecto.diasRestantes + ' días)'),
@@ -126,7 +126,8 @@
         fila('Precipitación en obra (mm)', bi.lluviaSemana.precipObra), fila('Bitácoras sin cerrar esta semana', bi.sinCerrarSemana.length ? bi.sinCerrarSemana.map(fechaCO).join(', ') : 'Ninguna'), fila('Fotos tomadas esta semana', e.fotosSemana)])),
       el('div', { class: 'card' }, el('h2', {}, 'Económico'), tabla([fila('Costo directo contratado', J.money(a.costoDirecto)), fila('Actas elaboradas / aprobadas', ec.actas + ' / ' + ec.actasAprobadas), fila('Última acta', ec.ultimaActa || '—'),
         fila('Facturado (costo directo)', J.money(ec.facturadoCD) + ' · ' + J.pct(ec.pctFacturado)), fila('Facturado con AIU e IVA', J.money(ec.facturadoTotal)),
-        ...['Detectado', 'Sustentado', 'Pactado', 'Aprobado', 'Cobrado', 'Rechazado'].filter(x => adE[x]).map(x => fila('Adicionales ' + x.toLowerCase(), adE[x].n + ' · ' + J.money(adE[x].valor)))])),
+        ...['Detectado', 'Sustentado', 'Pactado', 'Aprobado', 'Cobrado', 'Rechazado'].filter(x => adE[x]).map(x => fila('Adicionales ' + x.toLowerCase(), adE[x].n + ' · ' + J.money(adE[x].valor))),
+        ...(ec.noPago && ec.noPago.cantidad ? [fila('NO PAGO (asume JERL)', ec.noPago.cantidad + ' · ' + J.money(ec.noPago.valor) + ' · aprobados por Gerencia: ' + J.money(ec.noPago.valorAprobado))] : [])])),
       el('div', { class: 'card' }, el('h2', {}, 'Compras y SST'), tabla([fila('Requisiciones por aprobar', e.compras.porAprobar), fila('Requisiciones en compra', e.compras.enCompra), fila('Requisiciones recibidas en obra', e.compras.recibidas),
         fila('Plan SST: periodos cumplidos', e.sst.cumplidos + ' de ' + e.sst.esperados), fila('Plan SST: incumplimientos', e.sst.incumplidos), fila('Plan SST: pendientes en curso', e.sst.pendientes)]),
         e.sst.peores.length ? el('p', { class: 'mal' }, 'Incumplidos: ' + e.sst.peores.join(' · ')) : '')));
@@ -135,12 +136,13 @@
     const al = J.st.alertas;
     const ca = el('div', { class: 'card' }, el('h2', {}, 'Mis alertas y pendientes (' + al.length + ')'), el('p', { class: 'ayuda' }, 'Lo que le corresponde a usted según su perfil. Toque una alerta para ir al módulo.'));
     if (!al.length) ca.append(el('p', {}, 'Sin alertas. Todo al día.'));
-    al.forEach(x => ca.append(el('a', { class: 'alerta', href: '#/' + (x.modulo === 'inicio' ? 'inicio' : x.modulo), style: 'border-left-color:' + (colores[x.nivel] || '#888') }, el('b', { style: 'color:' + (colores[x.nivel] || '#888') }, x.nivel.toUpperCase()), ' ', x.mensaje)));
+    al.forEach(x => ca.append(el('a', { class: 'alerta', href: x.modulo === 'admin' && /corrección/.test(x.mensaje) ? '#/admin/correcciones' : '#/' + (x.modulo === 'inicio' ? 'inicio' : x.modulo), style: 'border-left-color:' + (colores[x.nivel] || '#888') }, el('b', { style: 'color:' + (colores[x.nivel] || '#888') }, x.nivel.toUpperCase()), ' ', x.mensaje)));
     m.append(ca);
-    const accesos = [['bitacora', 'Bitácora de hoy', '#/bitacora/' + J.hoy(), 'R'], ['fotos', 'Tomar foto', '#/fotos/nueva', 'R'], ['personal', 'Asistencia de hoy', '#/personal', 'R'], ['cantidades', 'Registrar medición', '#/cantidades', 'R'],
+    const accesos = [['bitacora', 'Bitácora de hoy', '#/bitacora/' + J.hoy(), 'R'], ['fotos', 'Buscar fotos', '#/fotos', 'V'], ['personal', 'Asistencia de hoy', '#/personal', 'R'], ['cantidades', 'Registrar medición', '#/cantidades', 'R'],
       ['requisiciones', 'Nueva requisición', '#/requisiciones/nueva', 'R'], ['sst', 'Formatos SST', '#/sst', 'R'], ['avance', 'Cronograma y avance', '#/avance', 'V'], ['facturas', 'Facturas', '#/facturas', 'R'], ['caja', 'Caja menor', '#/caja', 'V']].filter(x => J.puede(x[0], x[3]));
     if (accesos.length) m.append(el('h2', {}, 'Accesos rápidos'), el('div', { class: 'accesos' }, accesos.map(x => el('a', { class: 'btn sec', href: x[2] }, x[1]))));
   };
+  J.descargarResumen = () => pdfResumen(J.st.ejecutivo);
   async function pdfResumen(e) {
     const a = e.avance, pe = e.personal, ec = e.economico, bi = e.bitacora, sm = semaforo(a.ejecutado, a.programado);
     const esq = { titulo: 'RESUMEN EJECUTIVO DE OBRA', codigo: 'Por asignar', version: 'Por asignar', fecha: 'Por asignar', secciones: [], apaisado: true };
@@ -181,7 +183,7 @@
     let reg = lista.registros.find(x => x.estado !== 'Anulado'), flujo = lista.flujo;
     if (reg) reg = (await J.api('registros.obtener', { id: reg.id, conFirmas: true })).registro;
     const esq = window.ESQ_INT.bitacora;
-    const ro = !!(reg && Object.keys(reg.firmas || {}).length) || !J.puede('bitacora', 'R');
+    const ro = J.soloLectura(reg, 'bitacora');
     const valores = reg ? reg.datos : {};
     if (!reg && !ro) await J.cargarPersonalBitacora(valores, fecha);
     m.append(J.titulo('Bitácora del ' + fechaCO(fecha), reg ? J.chipEstado(reg.estado) : el('span', { class: 'chip' }, 'Nueva'), el('a', { class: 'btn sec', href: '#/bitacora' }, 'Volver')));
@@ -191,6 +193,9 @@
     let f = window.FORM.render(caja, esq, valores, ctx);
     J.refrescarFormulario = () => { f = window.FORM.render(caja, esq, f.leer(), ctx); };
     m.append(caja);
+    if (reg) m.append(J.panelFotos({ registroId: reg.id, modulo: 'bitacora', titulo: 'Fotos del día', obligatorio: true, soloLectura: reg.estado === 'Anulado' || !J.puede('bitacora', 'R'), tipos: J.st.config.tiposEvidencia, conFrente: true, conItem: true,
+      comentario: 'Bitácora ' + fechaCO(fecha), ayuda: 'Avance de obra, antes/durante/después, lluvias, novedades: elija el tipo y tome la foto. Salen en el anexo fotográfico del PDF (6 por página).' }));
+    else if (!ro) m.append(el('div', { class: 'card aviso-in' }, 'Para tomar las fotos del día, primero pulse "Guardar borrador".'));
     const guardar = async () => {
       const datos = f.leer();
       try {
@@ -202,16 +207,21 @@
     if (reg) {
       m.append(J.panelFlujo(reg, flujo, () => J.ir('#/bitacora/' + fecha), async (p) => {
         if (p.clave === 'elaboro' && !ro) { await guardar(); }
-        if (p.clave === 'elaboro') { const d = f.leer(); if (!d.clima || !d.clima.manana) { J.aviso('Antes de cerrar, registre la condición climática.', 'naranja'); return false; } }
+        if (p.clave === 'elaboro') { const d = f.leer(); if (!d.clima || !d.clima.manana) { J.aviso('Antes de cerrar, registre la condición climática.', 'naranja'); return false; } if (!(await J.exigirFoto(reg.id, 'Falta al menos una foto del día (obligatoria). Tómela en "Fotos del día" de esta bitácora y vuelva a firmar.'))) return false; }
         return null;
       }));
-      const fotos = await J.api('fotos.listar', { desde: fecha, hasta: fecha }, { silencio: true });
-      m.append(el('div', { class: 'card' }, el('h2', {}, 'Fotos del día (' + fotos.fotos.length + ')'), el('p', { class: 'ayuda' }, 'Las fotos tomadas en la app con esta fecha salen como anexo fotográfico del documento (6 por página).')));
+      const fotosDia = async () => { const a = (await J.api('fotos.listar', { registroId: reg.id }, { silencio: true })).fotos, b = (await J.api('fotos.listar', { desde: fecha, hasta: fecha }, { silencio: true }).catch(() => ({ fotos: [] }))).fotos.filter(x => !x.registroId);
+        return a.concat(b); };
       m.append(el('div', { class: 'barra' },
-        el('button', { class: 'btn', onclick: () => docBitacora(reg, flujo, fotos.fotos, 'pdf') }, 'Descargar PDF'),
-        el('button', { class: 'btn sec', onclick: () => docBitacora(reg, flujo, fotos.fotos, 'docx') }, 'Descargar Word'),
+        el('button', { class: 'btn', onclick: async () => docBitacora(reg, flujo, await fotosDia(), 'pdf') }, 'Descargar PDF'),
+        el('button', { class: 'btn sec', onclick: async () => docBitacora(reg, flujo, await fotosDia(), 'docx') }, 'Descargar Word'),
         J.st.yo.rol === 'Administrador' ? el('button', { class: 'btn rojo sec', onclick: () => anular(reg, '#/bitacora') }, 'Anular') : ''));
     }
+  };
+  J.DOC_BITACORA = async (id, formato) => {
+    const r = await J.api('registros.obtener', { id, conFirmas: true }, { texto: 'Preparando la bitácora…' });
+    const a = (await J.api('fotos.listar', { registroId: id }, { silencio: true })).fotos, b = (await J.api('fotos.listar', { desde: r.registro.fecha, hasta: r.registro.fecha }, { silencio: true }).catch(() => ({ fotos: [] }))).fotos.filter(x => !x.registroId);
+    return docBitacora(r.registro, r.flujo, a.concat(b), formato || 'pdf');
   };
   async function docBitacora(reg, flujo, fotos, formato) {
     const r = await J.api('registros.obtener', { id: reg.id, conFirmas: true });

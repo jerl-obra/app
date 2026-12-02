@@ -25,7 +25,7 @@
       el('div', { class: 'kpi', style: 'border-color:' + c[1] }, el('span', {}, 'Consumo'), el('b', { style: 'color:' + c[1] }, J.pct(p)))));
     if (J.puede('cantidades', 'R')) m.append(formMedicion(it));
     m.append(el('h2', {}, 'Mediciones registradas'), J.tabla([{ t: 'Fecha', f: x => fechaCO(x.fecha) }, { t: 'Frente', k: 'frente' }, { t: 'Descripción / localización', k: 'descripcion' },
-      { t: 'Medidas', f: x => ((x.valores || {}).f || []).map(y => y.l + ' ' + y.v).join(' × ') }, { t: 'Cantidad', f: x => J.num(x.cantidad, 4), c: 'num' }, { t: 'Acta', f: x => x.actaId ? 'Incluida' : 'Pendiente' },
+      { t: 'Medidas', f: x => ((x.valores || {}).f || []).map(y => y.l + ' ' + y.v).join(' × ') }, { t: 'Cantidad', f: x => J.num(x.cantidad, 4), c: 'num' }, { t: 'Acta', f: x => x.actaId ? 'Incluida' : 'Pendiente' }, { t: 'Foto', f: x => el('button', { class: 'btn mini sec', onclick: async e => { e.stopPropagation(); const fs = (await J.api('fotos.listar', { registroId: 'MED:' + x.id })).fotos; if (!fs.length) return J.aviso('Esta medición no tiene foto (registrada antes de la versión 1.2).', 'naranja'); window.open(fs[0].url, '_blank'); } }, 'Ver') },
       { t: '', f: x => !x.actaId && J.puede('cantidades', 'A') ? el('button', { class: 'btn mini sec', onclick: async e => { e.stopPropagation(); const mot = await J.preguntar('Anular medición', 'Motivo'); if (!mot) return; try { await J.api('mediciones.anular', { id: x.id, motivo: mot }); J.ir('#/cantidades/' + item); } catch (er) { J.aviso(er.message, 'rojo'); } } }, 'Anular') : '' }], mi));
   };
   function formMedicion(it) {
@@ -40,16 +40,21 @@
     const extra = [];
     if (it.tipoMedicion === 'peso' && (tb.perfiles || []).length) extra.push(J.campo('Perfil (tabla base)', J.sel([{ v: '', t: '—' }].concat(tb.perfiles.map(p => ({ v: p.kgm, t: p.nombre + ' · ' + p.kgm + ' kg/m' }))), '', v => { vals[0].v = Number(v); document.getElementById('fac0').value = v; recalc(); })));
     if (it.tipoMedicion === 'viajes' && (tb.vehiculos || []).length) extra.push(J.campo('Vehículo (tabla base)', J.sel([{ v: '', t: '—' }].concat(tb.vehiculos.map(p => ({ v: p.capacidad, t: p.placa + ' · ' + p.capacidad + ' m³ ' + (p.condicion || '') }))), '', v => { vals[0].v = Number(v); document.getElementById('fac0').value = v; recalc(); })));
+    let foto = null; const estFoto = el('span', { class: 'mal' }, 'Falta la foto de lo medido (obligatoria)'), vistaF = el('img', { class: 'vista' });
     const guardar = async () => {
       if (vals.some(x => x.v === '' || isNaN(Number(x.v)))) return J.aviso('Complete todas las medidas con números', 'naranja');
-      try { const r = await J.api('mediciones.guardar', { medicion: { item: it.item, fecha: d.fecha, frente: d.frente, descripcion: d.descripcion, tipo: it.tipoMedicion, signo: d.signo, valores: { f: vals } } }, { cola: true, desc: 'Medición ' + it.item });
+      if (!foto) return J.aviso('Falta la foto de lo medido (obligatoria). Pulse "Tomar foto".', 'naranja');
+      try { const r = await J.api('mediciones.guardar', { medicion: { item: it.item, fecha: d.fecha, frente: d.frente, descripcion: d.descripcion, tipo: it.tipoMedicion, signo: d.signo, valores: { f: vals } }, foto }, { cola: true, desc: 'Medición ' + it.item, texto: 'Guardando medición y foto…' });
         if (!r.encolado) J.aviso('Medición guardada: ' + J.num(r.medicion.cantidad, 4) + ' ' + it.und, 'verde'); J.ir('#/cantidades/' + it.item); } catch (e) { J.aviso(e.message, 'rojo'); }
     };
     return el('div', { class: 'card form' }, el('h2', {}, 'Nueva medición'), el('p', { class: 'ayuda' }, ayudas[it.tipoMedicion] || ''),
       el('div', { class: 'fila-in' }, J.campo('Fecha', J.inp('date', d.fecha, v => d.fecha = v)), J.campo('Frente', J.sel(J.st.config.frentes.map(f => f.nombre), d.frente, v => d.frente = v))),
       J.campo('Descripción / localización', J.inp('text', '', v => d.descripcion = v), 'Ej.: eje 3–4, paño norte, nivel 2.'), ...extra, el('div', { class: 'fila-in' }, inputs),
       J.campo('Tipo', J.sel([{ v: '1', t: 'Suma (obra ejecutada)' }, { v: '-1', t: 'Resta (descuento / corrección)' }], '1', v => { d.signo = Number(v); recalc(); }), 'Use "Resta" para descontar vacíos o corregir.'),
-      el('p', {}, 'Cantidad: ', total), el('button', { class: 'btn', onclick: guardar }, 'Guardar medición'));
+      el('p', {}, 'Cantidad: ', total),
+      J.campo('Foto de lo medido (obligatoria)', el('div', {}, J.botonesSoporte(async a => { J.cargando(true, 'Poniendo marca de agua…'); try { foto = await J.marcaDeAgua(a, { tipo: 'Mediciones y croquis', frente: d.frente, item: it.item, comentario: 'Medición ' + it.item + (d.descripcion ? ' · ' + d.descripcion : ''), modulo: 'cantidades' }); vistaF.src = foto.imagen; vistaF.style.display = 'block'; estFoto.className = 'ayuda'; estFoto.textContent = 'Foto lista (se guarda junto con la medición).'; } finally { J.cargando(false); } }, { escanear: false, soloImagen: true }), estFoto, vistaF),
+        'Foto del elemento medido o del croquis con las medidas. Queda ligada a esta medición y sale en las memorias.'),
+      el('button', { class: 'btn', onclick: guardar }, 'Guardar medición'));
   }
 
   /* ---------------- CRONOGRAMA Y AVANCE ---------------- */
@@ -154,6 +159,7 @@
     const r = await J.api('registros.obtener', { id }), reg = r.registro;
     m.append(J.titulo(reg.consecutivo + ' · corte ' + fechaCO(reg.fecha), J.chipEstado(reg.estado), el('a', { class: 'btn sec', href: '#/actas' }, 'Volver')));
     m.append(el('div', { class: 'card' }, tablaActa(reg.datos)));
+    m.append(J.panelFotos({ registroId: reg.id, modulo: 'actas', titulo: 'Fotos del acta', obligatorio: false, soloLectura: reg.estado === 'Anulado', tipo: 'Avance de obra', conFrente: true, conItem: true, comentario: reg.consecutivo, ayuda: 'Registro fotográfico de lo que se cobra en esta acta.' }));
     m.append(J.panelFlujo(reg, r.flujo, () => J.ir('#/actas/' + id)));
     m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => { try { descargarPar(await J.api('excel.acta', { id }, { texto: 'Armando el acta y las preactas…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Descargar Excel y PDF'),
       J.st.yo.rol === 'Administrador' ? el('button', { class: 'btn sec rojo', onclick: () => J.anular(reg, '#/actas') }, 'Anular (libera las mediciones)') : ''));
@@ -194,22 +200,27 @@
       try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'adicional', subtipo: d.clase, fecha: reg ? reg.fecha : J.hoy(), datos: d } }); J.aviso('Guardado', 'verde'); J.ir('#/adicionales/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
     } }, 'Guardar')));
     if (reg) {
+      m.append(J.panelFotos({ registroId: reg.id, modulo: 'adicionales', titulo: 'Fotos del sustento', obligatorio: false, soloLectura: reg.estado === 'Anulado', tipo: 'Adicionales', conFrente: true, conItem: true, comentario: reg.consecutivo, ayuda: 'Fotos que demuestran la mayor cantidad o la actividad no prevista.' }));
       m.append(J.panelFlujo(reg, flujo, () => J.ir('#/adicionales/' + id), async p => { if (p.clave === 'sustento' && !d.sustento) { J.aviso('Escriba el sustento técnico y guarde antes de firmar.', 'naranja'); return false; } return d; }));
-      const docAd = async () => {
+      const docAd = () => docAdicional(reg, flujo);
+      m.append(el('div', { class: 'barra' }, el('button', { class: 'btn sec', onclick: docAd }, 'Descargar PDF'),
+        J.puede('adicionales', 'A') && !['Cobrado', 'Rechazado'].includes(reg.estado) ? el('button', { class: 'btn sec rojo', onclick: async () => { const mot = await J.preguntar('Rechazar', 'Motivo del rechazo'); if (!mot) return; await J.api('adicional.rechazar', { id, motivo: mot }); J.ir('#/adicionales/' + id); } }, 'Rechazar') : ''));
+    }
+  }
+  /** PDF del adicional / no previsto con APU y anexo fotográfico (también se usa desde Documentos). */
+  async function docAdicional(reg, flujo) {
+    const d = reg.datos;
         const ctx = J.ctxFormulario({ consecutivo: reg.consecutivo, firmasImg: reg.imagenesFirma });
         const esq = { titulo: d.clase === 'NP' ? 'ACTA DE PACTACIÓN DE PRECIOS – ÍTEM NO PREVISTO ' + reg.consecutivo : 'REGISTRO DE ADICIONAL ' + reg.consecutivo, codigo: 'Por asignar', version: 'Por asignar', fecha: 'Por asignar', secciones: [] };
         let h = window.FORM.documento(esq, {}, Object.assign(ctx, { flujoHtml: '' }));
         const cuerpo = `<table><tr><td class="lab">Proyecto</td><td>${esc(J.st.config.proyecto.nombre)}</td></tr><tr><td class="lab">Tipo</td><td>${d.clase === 'NP' ? 'No previsto' : 'Adicional (mayor cantidad)'}</td></tr>
           ${d.item ? `<tr><td class="lab">Ítem del contrato</td><td>${esc(d.item)}</td></tr>` : ''}<tr><td class="lab">Descripción</td><td>${esc(d.descripcion)}</td></tr><tr><td class="lab">Cantidad</td><td>${J.num(d.cantidad, 4)} ${esc(d.und || '')}</td></tr>
           <tr><td class="lab">Valor unitario</td><td>${J.money(d.vu)}</td></tr><tr><td class="lab">Valor total (costo directo)</td><td><b>${J.money((d.cantidad || 0) * (d.vu || 0))}</b></td></tr><tr><td class="lab">Estado</td><td>${esc(reg.estado)}</td></tr>
-          <tr><td class="lab">Sustento técnico</td><td>${esc(d.sustento || '').replace(/\n/g, '<br>')}</td></tr></table>${d.clase === 'NP' ? apuHtml(d) : ''}${window.FORM.flujoHtml(flujo, reg, { firmasImg: reg.imagenesFirma })}`;
+          <tr><td class="lab">Sustento técnico</td><td>${esc(d.sustento || '').replace(/\n/g, '<br>')}</td></tr></table>${d.clase === 'NP' ? apuHtml(d) : ''}${window.FORM.flujoHtml(flujo, reg, { firmasImg: reg.imagenesFirma })}${await J.anexoFotosDe(reg.id, 'REGISTRO FOTOGRÁFICO DEL SUSTENTO')}`;
         h = h.replace('<p class="marca">', cuerpo + '<p class="marca">');
         await J.generarDoc('adicionales', reg, h, reg.consecutivo + '_' + J.st.config.proyecto.id, 'pdf');
-      };
-      m.append(el('div', { class: 'barra' }, el('button', { class: 'btn sec', onclick: docAd }, 'Descargar PDF'),
-        J.puede('adicionales', 'A') && !['Cobrado', 'Rechazado'].includes(reg.estado) ? el('button', { class: 'btn sec rojo', onclick: async () => { const mot = await J.preguntar('Rechazar', 'Motivo del rechazo'); if (!mot) return; await J.api('adicional.rechazar', { id, motivo: mot }); J.ir('#/adicionales/' + id); } }, 'Rechazar') : ''));
-    }
   }
+  J.DOC_ADICIONAL = docAdicional;
   const GR = [['equipo', 'I. EQUIPO'], ['materiales', 'II. MATERIALES'], ['transporte', 'III. TRANSPORTES'], ['mano', 'IV. MANO DE OBRA']];
   function apuCalc(d) {
     const a = d.apu, sub = {};
@@ -254,7 +265,7 @@
     let reg = null, flujo = null;
     if (id !== 'nueva') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
     const d = reg ? reg.datos : { lineas: [], observaciones: '' };
-    const fi = reg ? reg.firmas || {} : {}, editable = !reg || !Object.keys(fi).length;
+    const fi = reg ? reg.firmas || {} : {}, editable = !reg || (!Object.keys(fi).length && J.puede('requisiciones', 'R')) || !!(reg.bloqueado && reg.puedeEditar);
     const paso = !reg ? null : !fi.solicito ? 'solicito' : !fi.aprobo ? 'aprobo' : !fi.compras ? 'compras' : !fi.recibido ? 'recibido' : null;
     m.append(J.titulo(reg ? 'Requisición No. ' + reg.consecutivo : 'Nueva requisición', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/requisiciones' }, 'Volver')));
     const caja = el('div', { class: 'card form' });
@@ -284,7 +295,9 @@
       try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'requisicion', fecha: reg ? reg.fecha : J.hoy(), datos: d } }, { cola: !reg, desc: 'Requisición' }); if (r.encolado) return J.ir('#/requisiciones'); J.aviso('Guardada. Ahora fírmela para enviarla a aprobación.', 'verde'); J.ir('#/requisiciones/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
     } }, 'Guardar')));
     if (reg) {
-      m.append(J.panelFlujo(reg, flujo, () => J.ir('#/requisiciones/' + id), async () => { d.lineas.forEach(l => { if (extra && (l[extra.k] === undefined || l[extra.k] === '')) l[extra.k] = extra.k === 'aprobada' ? l.cantidad : extra.k === 'recibida' ? (l.facturada ?? l.aprobada ?? l.cantidad) : (l.aprobada ?? l.cantidad); }); return d; }));
+      m.append(J.panelFotos({ registroId: reg.id, modulo: 'requisiciones', titulo: 'Fotos de lo recibido en obra', obligatorio: paso === 'recibido' || !!fi.recibido, soloLectura: reg.estado === 'Anulado', tipo: 'Requisiciones y entregas', comentario: 'Requisición No. ' + reg.consecutivo,
+        ayuda: 'Al llegar el pedido, tome foto de lo que llegó (y de la remisión si la hay). Es obligatoria para firmar "Recibido en obra".' }));
+      m.append(J.panelFlujo(reg, flujo, () => J.ir('#/requisiciones/' + id), async (p) => { if (p.clave === 'recibido' && !(await J.exigirFoto(reg.id, 'Falta la foto de lo que llegó (obligatoria para firmar Recibido en obra).'))) return false; d.lineas.forEach(l => { if (extra && (l[extra.k] === undefined || l[extra.k] === '')) l[extra.k] = extra.k === 'aprobada' ? l.cantidad : extra.k === 'recibida' ? (l.facturada ?? l.aprobada ?? l.cantidad) : (l.aprobada ?? l.cantidad); }); return d; }));
       m.append(el('div', { class: 'barra' }, el('button', { class: 'btn sec', onclick: async () => { try { descargarPar(await J.api('excel.requisicion', { id }, { texto: 'Llenando el formato de requisición…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Descargar Excel y PDF (con comprobación)'),
         J.st.yo.rol === 'Administrador' ? el('button', { class: 'btn sec rojo', onclick: () => J.anular(reg, '#/requisiciones') }, 'Anular') : ''));
     }
@@ -297,16 +310,22 @@
     m.append(J.titulo('Inventario y traslados', J.puede('inventario', 'R') ? el('button', { class: 'btn', onclick: () => nuevoElemento() }, '+ Elemento') : '',
       J.puede('inventario', 'R') ? el('a', { class: 'btn sec', href: '#/inventario/traslado/nuevo' }, '+ Traslado o baja') : '',
       el('button', { class: 'btn sec', onclick: async () => { try { descargarPar(await J.api('excel.inventario', {}, { texto: 'Llenando inventario y kardex…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Inventario y kardex (Excel)')));
-    m.append(el('p', { class: 'ayuda' }, 'Estado: Bueno = funciona · Regular = funciona con fallas · Dañado = no funciona · En reparación · Dado de baja · Trasladado. Recepción "Pendiente" = falta que la Ing. Residente confirme el recibido. Los códigos quedan por asignar hasta que JERL los estandarice.'));
+    m.append(el('p', { class: 'ayuda' }, 'Estado: Bueno = funciona · Regular = funciona con fallas · Dañado = no funciona · En reparación · Dado de baja · Trasladado. Recepción "Pendiente" = falta que la Ing. Residente confirme el recibido. Los equipos llevan serial, garantía y alquiler: la app avisa antes de que venza una garantía o haya que devolver un equipo alquilado. Los códigos quedan por asignar hasta que JERL los estandarice.'));
     m.append(J.tabla([{ t: 'Código', k: 'codigo' }, { t: 'Descripción', k: 'descripcion' }, { t: 'Categoría', k: 'categoria' }, { t: 'Cant.', f: x => J.num(x.cantidad, 2) + ' ' + (x.und || ''), c: 'num' }, { t: 'Estado', f: x => J.chipEstado(x.estado) },
-      { t: 'Ubicación', k: 'ubicacion' }, { t: 'Origen', k: 'origen' }, { t: 'Recepción', f: x => x.recepcion === 'Sí' ? 'Sí' : J.puede('inventario', 'A') ? el('button', { class: 'btn mini', onclick: async e => { e.stopPropagation(); await J.api('inventario.confirmar', { id: x.id }); J.ir('#/inventario'); } }, 'Confirmar recibido') : 'Pendiente' }],
+      { t: 'Ubicación', k: 'ubicacion' }, { t: 'Origen', k: 'origen' },
+      { t: 'Serial', f: x => (x.equipo || {}).serial || '' },
+      { t: 'Garantía', f: x => { const g = (x.equipo || {}).garantia || {}; if (g.tiene !== 'Sí') return 'No'; const dd = g.vence ? Math.round((new Date(g.vence + 'T12:00') - new Date(J.hoy() + 'T12:00')) / 864e5) : null; return el('span', { class: dd !== null && dd < 0 ? 'mal' : '' }, 'Sí' + (g.vence ? ' · vence ' + fechaCO(g.vence) : '')); } },
+      { t: 'Alquiler', f: x => { const a = (x.equipo || {}).alquiler || {}; if (a.es !== 'Sí') return 'No'; const c = J.costoAlquiler(a), venc = a.fin && !a.devuelto && a.fin < J.hoy(); return el('span', { class: venc ? 'mal' : '' }, (a.proveedor || 'Sí') + (a.devuelto ? ' · devuelto' : a.fin ? ' · devolver ' + fechaCO(a.fin) : '') + (c ? ' · ' + J.money(c.valor) : '')); } },
+      { t: 'Fotos', f: x => el('button', { class: 'btn mini sec', onclick: e => { e.stopPropagation(); J.verFotosInventario(x); } }, 'Ver') },
+      { t: 'Recepción', f: x => x.recepcion === 'Sí' ? 'Sí' : J.puede('inventario', 'A') ? el('button', { class: 'btn mini', onclick: async e => { e.stopPropagation(); await J.api('inventario.confirmar', { id: x.id }); J.ir('#/inventario'); } }, 'Confirmar recibido') : 'Pendiente' }],
       r.inventario, { click: J.puede('inventario', 'R') ? x => nuevoElemento(x) : null }));
     m.append(el('h2', {}, 'Traslados y bajas'), J.tabla([{ t: 'No.', k: 'consecutivo' }, { t: 'Fecha', f: x => fechaCO(x.fecha) }, { t: 'Tipo', f: x => x.datos.tipoMov }, { t: 'Origen → destino', f: x => (x.datos.origen || '') + ' → ' + (x.datos.destino || '') },
       { t: 'Estado', f: x => J.chipEstado(x.estado) }], tr.registros, { click: x => J.ir('#/inventario/traslado/' + x.id) }));
     m.append(el('h2', {}, 'Kardex (últimos movimientos)'), J.tabla([{ t: 'Fecha', f: x => fechaCO(x.fecha) }, { t: 'Descripción', k: 'descripcion' }, { t: 'Movimiento', k: 'movimiento' }, { t: 'Cant.', k: 'cantidad', c: 'num' },
       { t: 'Desde', k: 'desde' }, { t: 'Hacia', k: 'hacia' }, { t: 'Soporte', k: 'soporte' }, { t: 'Registró', k: 'registro' }], r.kardex.slice(0, 100)));
   };
-  async function nuevoElemento(x) {
+  async function nuevoElemento(x) { return J.nuevoElemento(x); }
+  async function nuevoElementoV11(x) {
     const d = Object.assign({ categoria: 'Herramienta', estado: 'Bueno', origen: 'Compra nueva', und: 'Und', ubicacion: 'Obra · Bodega' }, x || {});
     const C = [['codigo', 'Código', 'text', null, 'Por asignar: JERL definirá la codificación oficial.'], ['descripcion', 'Descripción', 'text'], ['categoria', 'Categoría', 'sel', ['Equipo', 'Herramienta', 'EPP / SST', 'Material'], 'Equipo = máquina o equipo eléctrico/mecánico · Herramienta = manual · EPP / SST = protección y seguridad · Material = consumible.'],
       ['und', 'Unidad', 'text'], ['cantidad', 'Cantidad', 'number', null, x ? 'La cantidad solo cambia con movimientos (traslados, bajas).' : ''], ['estado', 'Estado', 'sel', ['Bueno', 'Regular', 'Dañado', 'En reparación', 'Dado de baja', 'Trasladado']],
@@ -319,7 +338,7 @@
     let reg = null, flujo = null;
     if (id && id !== 'nuevo') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
     const inv = (await J.api('inventario.listar', {}, { silencio: true })).inventario;
-    const d = reg ? reg.datos : { tipoMov: 'Traslado entre obras', origen: '', destino: J.st.config.proyecto.nombre, lineas: [] }, ed = !reg || !Object.keys(reg.firmas || {}).length;
+    const d = reg ? reg.datos : { tipoMov: 'Traslado entre obras', origen: '', destino: J.st.config.proyecto.nombre, lineas: [] }, ed = !reg || !J.soloLectura(reg, 'inventario');
     m.append(J.titulo(reg ? 'Traslado / baja ' + reg.consecutivo : 'Nuevo traslado o baja', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/inventario' }, 'Volver')));
     const caja = el('div', { class: 'card form' });
     const pintar = () => {
@@ -334,7 +353,7 @@
         J.campo('Estado al recibir', J.sel(['', 'Bueno', 'Regular', 'Dañado'], l.estadoRecibe, v => l.estadoRecibe = v)), J.campo('Observación / motivo de baja', J.inp('text', l.observacion, v => l.observacion = v)),
         ed ? el('button', { class: 'btn-x', onclick: () => { d.lineas.splice(i, 1); pintar(); } }, '×') : '')));
       if (ed) caja.append(el('button', { class: 'btn sec mini', onclick: () => { d.lineas.push({ und: 'Und' }); pintar(); } }, '+ Agregar elemento'));
-      caja.append(J.campo('Observaciones', el('textarea', { rows: 2, oninput: e => d.observaciones = e.target.value }, d.observaciones || ''), 'En las bajas, tome fotos del daño en Fotos (tipo "Novedades").'));
+      caja.append(J.campo('Observaciones', el('textarea', { rows: 2, oninput: e => d.observaciones = e.target.value }, d.observaciones || ''), 'Las fotos de lo que sale (y del daño, en las bajas) se toman abajo, en "Fotos del traslado".'));
     };
     pintar(); m.append(caja);
     if (ed && J.puede('inventario', 'R')) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => {
@@ -342,7 +361,8 @@
       try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'traslado', fecha: reg ? reg.fecha : J.hoy(), datos: d } }); J.ir('#/inventario/traslado/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
     } }, 'Guardar')));
     if (reg) {
-      m.append(J.panelFlujo(reg, flujo, () => J.ir('#/inventario/traslado/' + id), async () => d));
+      m.append(J.panelFotos({ registroId: reg.id, modulo: 'inventario', titulo: 'Fotos del traslado o baja', obligatorio: true, soloLectura: reg.estado === 'Anulado', tipo: 'Requisiciones y entregas', comentario: reg.consecutivo + ' · ' + d.tipoMov, ayuda: 'Foto de los elementos al salir (y del daño en las bajas). Obligatoria para firmar "Entrega".' }));
+      m.append(J.panelFlujo(reg, flujo, () => J.ir('#/inventario/traslado/' + id), async (p) => { if (p.clave === 'entrega' && !(await J.exigirFoto(reg.id))) return false; return d; }));
       m.append(el('div', { class: 'barra' }, el('button', { class: 'btn sec', onclick: async () => { try { descargarPar(await J.api('excel.inventario', { trasladoId: id }, { texto: 'Llenando el formato…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Descargar formato (Excel y PDF)')));
     }
   }
@@ -388,7 +408,7 @@
       const inp = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
       const com = J.inp('text', '', () => { }, { placeholder: 'Qué muestra la foto (opcional)' });
       inp.onchange = async e => { const a = e.target.files[0]; if (!a) return; J.cargando(true, 'Poniendo marca de agua…');
-        try { const f = await J.marcaDeAgua(a, { tipo: 'SST', frente: '', item: '', comentario: (esq.titulo.slice(0, 40) + ' ' + reg.consecutivo + (com.value ? ' · ' + com.value : '')).trim(), registroId: reg.id });
+        try { const f = await J.marcaDeAgua(a, { tipo: 'SST', frente: '', item: '', comentario: (esq.titulo.slice(0, 40) + ' ' + reg.consecutivo + (com.value ? ' · ' + com.value : '')).trim(), registroId: reg.id, modulo: 'sst' });
           J.cargando(false); const x = await J.api('foto.subir', { foto: f }, { cola: true, desc: 'Evidencia ' + reg.consecutivo, texto: 'Enviando evidencia…' }); if (x.foto) J.aviso('Evidencia guardada: ' + x.foto.consecutivo, 'verde'); evidencias(cont, reg, esq, ro); }
         catch (er) { J.aviso(er.message, 'rojo'); } finally { J.cargando(false); e.target.value = ''; } };
       cont.append(el('div', { class: 'fila-in' }, J.campo('Descripción de la evidencia', com), el('label', { class: 'btn rojo' }, 'Tomar foto de evidencia', inp)));
@@ -402,6 +422,16 @@
   const usoSST = id => { const c = (J.st.config.sstPeriodicidad || []).find(x => x.id === id); if (!c) return el('small', {}, 'Sin periodicidad en el plan (no se controla)');
     const p = (c.periodos || []).find(q => (!q.desde || q.desde <= J.hoy()) && (!q.hasta || q.hasta >= J.hoy()));
     return el('small', { class: p ? '' : 'mal' }, p ? 'En uso' + (p.hasta ? ' hasta el ' + fechaCO(p.hasta) : '') : 'No se usa hoy (no se exige)'); };
+  /** PDF o Word de un formato SST con su anexo de evidencias (también se usa desde Documentos). */
+  async function docSST(reg, flujo, esq, formatoDoc) {
+        const r = await J.api('registros.obtener', { id: reg.id, conFirmas: true });
+        const fs = (await J.api('fotos.listar', { registroId: reg.id }, { silencio: true })).fotos.slice(0, 24);
+        const imgs = formatoDoc === 'pdf' && fs.length ? (await J.api('fotos.miniaturas', { ids: fs.map(x => x.archivoId) }, { texto: 'Preparando evidencias…' })).imagenes : {};
+        const anexo = formatoDoc === 'pdf' ? window.INTERNOS.anexoFotos(fs, imgs).replace('REGISTRO FOTOGRÁFICO DEL DÍA', 'EVIDENCIA FOTOGRÁFICA') : (fs.length ? '<h3>EVIDENCIA FOTOGRÁFICA</h3><p>' + fs.map(x => esc(x.consecutivo + ' · ' + x.fecha.replace('T', ' ').slice(0, 16))).join('<br>') + '</p>' : '');
+        const html = window.FORM.documento(esq, r.registro.datos, J.ctxFormulario({ consecutivo: reg.consecutivo, firmasImg: r.registro.imagenesFirma, flujoHtml: window.FORM.flujoHtml(flujo, r.registro, { firmasImg: r.registro.imagenesFirma }), anexoHtml: anexo }));
+        await J.generarDoc('sst', reg, html, esq.titulo.slice(0, 50).replace(/[^\wÁÉÍÓÚÑáéíóúñ ]/g, '') + '_' + reg.consecutivo, formatoDoc, esq.titulo.slice(0, 60));
+  }
+  J.DOC_SST = docSST;
   J.PANTALLAS.sst = async (m, formato, id) => {
     const ORD = window.SST_ORDEN;
     if (!formato) {
@@ -429,7 +459,8 @@
     }
     let reg = null, flujo = null;
     if (id !== 'nuevo') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
-    const cerrado = !!(reg && Object.keys(reg.firmas || {}).length), ro = cerrado || !J.puede('sst', 'R');
+    const ro = J.soloLectura(reg, 'sst');
+    if (J.puede('inventario', 'V') && !J.st.equipos) J.st.equipos = (await J.api('inventario.listar', {}, { silencio: true }).catch(() => ({ inventario: [] }))).inventario.filter(x => ['Equipo', 'Herramienta'].includes(x.categoria));
     let fecha = reg ? reg.fecha : J.hoy();
     m.append(J.titulo(esq.titulo, reg ? J.chipEstado(reg.estado) : el('span', { class: 'chip' }, 'Nuevo'), el('a', { class: 'btn sec', href: '#/sst/' + formato }, 'Volver')));
     m.append(el('p', { class: 'ayuda' }, esq.codigo + ' · Versión ' + esq.version + (reg ? ' · No. ' + reg.consecutivo : '') + ' · Periodicidad: ' + esq.periodicidad + ' · Todos los campos traen su explicación debajo.'));
@@ -456,14 +487,7 @@
         if (!ro) { try { await guardar(true); } catch (e) { J.aviso(e.message, 'rojo'); return false; } }
         return null;
       }));
-      const doc = async (formatoDoc) => {
-        const r = await J.api('registros.obtener', { id: reg.id, conFirmas: true });
-        const fs = (await J.api('fotos.listar', { registroId: reg.id }, { silencio: true })).fotos.slice(0, 24);
-        const imgs = formatoDoc === 'pdf' && fs.length ? (await J.api('fotos.miniaturas', { ids: fs.map(x => x.archivoId) }, { texto: 'Preparando evidencias…' })).imagenes : {};
-        const anexo = formatoDoc === 'pdf' ? window.INTERNOS.anexoFotos(fs, imgs).replace('REGISTRO FOTOGRÁFICO DEL DÍA', 'EVIDENCIA FOTOGRÁFICA') : (fs.length ? '<h3>EVIDENCIA FOTOGRÁFICA</h3><p>' + fs.map(x => esc(x.consecutivo + ' · ' + x.fecha.replace('T', ' ').slice(0, 16))).join('<br>') + '</p>' : '');
-        const html = window.FORM.documento(esq, r.registro.datos, J.ctxFormulario({ consecutivo: reg.consecutivo, firmasImg: r.registro.imagenesFirma, flujoHtml: window.FORM.flujoHtml(flujo, r.registro, { firmasImg: r.registro.imagenesFirma }), anexoHtml: anexo }));
-        await J.generarDoc('sst', reg, html, esq.titulo.slice(0, 50).replace(/[^\wÁÉÍÓÚÑáéíóúñ ]/g, '') + '_' + reg.consecutivo, formatoDoc, esq.titulo.slice(0, 60));
-      };
+      const doc = (formatoDoc) => docSST(reg, flujo, esq, formatoDoc);
       m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: () => doc('pdf') }, 'Descargar PDF'), el('button', { class: 'btn sec', onclick: () => doc('docx') }, 'Descargar Word'),
         J.st.yo.rol === 'Administrador' ? el('button', { class: 'btn sec rojo', onclick: () => J.anular(reg, '#/sst/' + formato) }, 'Anular') : ''));
     }

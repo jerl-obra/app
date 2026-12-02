@@ -3,7 +3,7 @@
   'use strict';
   const { el, esc, fechaCO } = window.FORM;
   const SERVIDOR = (window.JERL_CONFIG || {}).servidor || '';
-  const J = window.JERL = { st: null, token: sessionStorage.getItem('jerl_token') || '' };
+  const J = window.JERL = { st: null, token: sessionStorage.getItem('jerl_token') || '', vistaComo: sessionStorage.getItem('jerl_vista') || '' };
   const $ = s => document.querySelector(s);
   J.$ = $; J.el = el; J.esc = esc; J.fechaCO = fechaCO;
   J.hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -24,7 +24,7 @@
   /* ---------- servidor ---------- */
   async function llamar(accion, p) {
     if (!SERVIDOR.startsWith('http')) throw new Error('Falta configurar la dirección del servidor en config.js');
-    const r = await fetch(SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ accion, token: J.token }, p || {})) });
+    const r = await fetch(SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ accion, token: J.token }, J.vistaComo ? { verComo: J.vistaComo } : {}, p || {})) });
     const j = await r.json();
     if (!j.ok) { const e = new Error(j.error || 'Error del servidor'); e.servidor = true; e.sesion = j.sesion === false; throw e; }
     return j;
@@ -67,7 +67,7 @@
   setInterval(J.enviarCola, 30000);
 
   /* ---------- sesión ---------- */
-  J.salir = (expiro) => { sessionStorage.removeItem('jerl_token'); J.token = ''; J.st = null; if (expiro) J.aviso('La sesión expiró. Ingrese de nuevo.', 'naranja'); location.hash = ''; J.pantallaIngreso(); };
+  J.salir = (expiro) => { sessionStorage.removeItem('jerl_token'); sessionStorage.removeItem('jerl_vista'); J.vistaComo = ''; J.token = ''; J.st = null; if (expiro) J.aviso('La sesión expiró. Ingrese de nuevo.', 'naranja'); location.hash = ''; J.pantallaIngreso(); };
   J.cargarInicio = async () => { J.st = await J.api('inicio', {}, { texto: 'Cargando la obra…' }); return J.st; };
 
   /* ---------- descargas ---------- */
@@ -143,7 +143,7 @@
   J.sel = (opts, val, on) => el('select', { onchange: e => on(e.target.value) }, opts.map(o => typeof o === 'string' ? el('option', { value: o, selected: o === val }, o) : el('option', { value: o.v, selected: o.v === val }, o.t)));
   J.inp = (tipo, val, on, at) => el('input', Object.assign({ type: tipo, value: val ?? '', oninput: e => on(tipo === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value) }, at || {}));
   J.trabajadoresActivos = () => (J.st.trabajadores || []).filter(t => t.estado !== 'Retirado' && (t.proyectos || []).includes(J.st.config.proyecto.id));
-  J.ctxFormulario = (extra) => Object.assign({ proyecto: J.st.config.proyecto, trabajadores: J.trabajadoresActivos(), items: J.st.items, frentes: J.st.config.frentes, usuario: J.st.yo, fecha: J.hoy(), logo: J.logoDataUrl }, extra || {});
+  J.ctxFormulario = (extra) => Object.assign({ proyecto: J.st.config.proyecto, trabajadores: J.trabajadoresActivos(), items: J.st.items, frentes: J.st.config.frentes, usuario: J.st.yo, fecha: J.hoy(), logo: J.logoDataUrl, equipos: J.st.equipos || [] }, extra || {});
   J.estadoRed = estadoRed;
   /* Sube las firmas pendientes dentro de los datos de un formulario (antes de guardar). */
   J.subirFirmasPendientes = async (obj, tipo) => {
