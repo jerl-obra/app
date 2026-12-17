@@ -31,12 +31,12 @@
   function formMedicion(it) {
     const tb = J.st.config.tablas || {}, d = { fecha: J.hoy(), frente: it.frente, descripcion: '', signo: 1 };
     const fac = { area: [['Largo (m)'], ['Alto o ancho (m)'], ['Veces', 1]], volumen: [['Largo (m)'], ['Ancho (m)'], ['Alto o espesor (m)'], ['Veces', 1]], peso: [['Peso por metro (kg/m)'], ['Longitud (m)'], ['Cantidad de elementos', 1]],
-      dias: [['Días'], ['Cantidad', 1]], conteo: [['Unidades']], viajes: [['Capacidad del vehículo (m³)'], ['Número de viajes']] }[it.tipoMedicion || 'conteo'] || [['Cantidad']];
+      longitud: [['Longitud (m)'], ['Veces', 1]], dias: [['Días'], ['Cantidad', 1]], conteo: [['Unidades']], viajes: [['Capacidad del vehículo (m³)'], ['Número de viajes']] }[it.tipoMedicion || 'conteo'] || [['Cantidad']];
     const vals = fac.map(f => ({ l: f[0], v: f[1] ?? '' }));
     const total = el('b', {}, '—');
     const recalc = () => { const n = vals.reduce((s, x) => s * (Number(x.v) || 0), 1) * d.signo; total.textContent = isNaN(n) ? '—' : J.num(n, 4) + ' ' + it.und; };
     const inputs = vals.map((x, i) => J.campo(x.l, J.inp('number', x.v, v => { x.v = v; recalc(); }, { step: 'any', id: 'fac' + i })));
-    const ayudas = { area: 'Área = largo × alto (o ancho) × veces.', volumen: 'Volumen = largo × ancho × alto × veces.', peso: 'Peso = kg/m × longitud × cantidad. Elija el perfil de la tabla base para traer los kg/m.', dias: 'Días de alquiler o uso × cantidad.', conteo: 'Número de unidades.', viajes: 'Volumen = capacidad del vehículo × viajes. Elija el vehículo de la tabla base.' };
+    const ayudas = { area: 'Área = largo × alto (o ancho) × veces.', volumen: 'Volumen = largo × ancho × alto × veces.', peso: 'Peso = kg/m × longitud × cantidad. Elija el perfil de la tabla base para traer los kg/m.', longitud: 'Longitud = metros lineales × veces.', dias: 'Días de alquiler o uso × cantidad.', conteo: 'Número de unidades.', viajes: 'Volumen = capacidad del vehículo × viajes. Elija el vehículo de la tabla base.' };
     const extra = [];
     if (it.tipoMedicion === 'peso' && (tb.perfiles || []).length) extra.push(J.campo('Perfil (tabla base)', J.sel([{ v: '', t: '—' }].concat(tb.perfiles.map(p => ({ v: p.kgm, t: p.nombre + ' · ' + p.kgm + ' kg/m' }))), '', v => { vals[0].v = Number(v); document.getElementById('fac0').value = v; recalc(); })));
     if (it.tipoMedicion === 'viajes' && (tb.vehiculos || []).length) extra.push(J.campo('Vehículo (tabla base)', J.sel([{ v: '', t: '—' }].concat(tb.vehiculos.map(p => ({ v: p.capacidad, t: p.placa + ' · ' + p.capacidad + ' m³ ' + (p.condicion || '') }))), '', v => { vals[0].v = Number(v); document.getElementById('fac0').value = v; recalc(); })));

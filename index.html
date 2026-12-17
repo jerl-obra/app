@@ -91,6 +91,18 @@ select.mal{background:var(--suave);color:var(--rojo);font-weight:700}
 .ayuda-btn{border-style:dashed}
 .doc-rep{align-items:center;border-bottom:1px solid #eee;padding:6px 0}.doc-rep b{flex:1;min-width:220px}
 .galeria figure a.mini-img{display:block}
+
+/* v1.3 · cronograma semanal, balance, cotizaciones y frentes */
+.gantt th,.gantt td{padding:4px 5px;font-size:12px;vertical-align:middle}.gantt td.c{text-align:center}
+.gantt .g-c{min-width:34px;height:24px;border:1px solid var(--linea);text-align:center;position:relative}.g-prog{background:#BFBFBF}.g-ejec{background:#2F5597;color:#fff}.gantt select{min-width:132px;font-size:13px;padding:6px}
+.gantt .g-hoy{box-shadow:inset 0 0 0 2px #C9A100}.gantt th.g-hoy{background:#FFF4C2}.gantt .g-clic{cursor:pointer}.gantt .g-clic:hover{outline:2px solid var(--carbon)}
+.gantt .g-m{font-size:11px;text-align:center;white-space:nowrap}.gantt .g-auto{font-size:10px;font-weight:700}.gantt .g-notas{font-size:12px;min-width:260px;max-width:420px}
+.gantt .g-notas div{margin:0 0 3px}.g-nota-auto{color:#6b7076;font-style:italic}.gantt tr.g-fp td{border-top:2px solid #9aa0a6}.gantt .mal{color:var(--mal);font-weight:700}
+.g-conv{font-size:12px;margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.g-mini{display:inline-block;width:22px;height:14px;border:1px solid var(--linea);vertical-align:middle}.g-mini.g-hoy{box-shadow:inset 0 0 0 2px #C9A100}
+.modal.ancha{max-width:min(1150px,96vw);width:96vw}
+.cot-linea{border-left:4px solid var(--linea)}.cot-mal{border-left-color:var(--mal)}.cot-preg{background:#FFF4C2;border-radius:9px;padding:8px;margin:4px 0 8px}
+.chip.bad{white-space:normal}.chip.warn{white-space:normal}
+.frente-bloque{border:1px solid var(--linea);border-radius:12px;padding:8px 10px;margin:6px 0 10px;background:#FAFAF8}.frente-bloque h4{margin:2px 0 6px}
 </style>
 </head>
 <body>
@@ -103,7 +115,7 @@ select.mal{background:var(--suave);color:var(--rojo);font-weight:700}
 <script src="config.js"></script>
 <script src="esquemas1.js"></script><script src="esquemas2.js"></script><script src="esquemas3.js"></script><script src="esquemas4.js"></script>
 <script src="formularios.js"></script><script src="internos.js"></script><script src="nucleo.js"></script>
-<script src="modulos1.js"></script><script src="modulos2.js"></script><script src="modulos3.js"></script><script src="admin.js"></script><script src="modulos4.js"></script>
+<script src="modulos1.js"></script><script src="modulos2.js"></script><script src="modulos3.js"></script><script src="admin.js"></script><script src="modulos4.js"></script><script src="modulos5.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 <script>
 (async () => {

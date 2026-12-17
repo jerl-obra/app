@@ -17,8 +17,7 @@
         { tipo: 'personal', titulo: '3. Personal en obra' },
         { tipo: 'tabla', titulo: '4. Equipos y maquinaria', filas: 1, agregar: true, cols: [{ l: 'Equipo', t: 'equipo' }, { l: 'Código', t: 't', ay: 'Código interno (por asignar mientras JERL lo estandariza).' },
           { l: 'Cant.', t: 'n' }, { l: 'Estado', t: 'op', op: ['Operativo', 'Varado'] }, { l: 'Horas de uso', t: 'n' }, { l: 'Observación', t: 't' }] },
-        { tipo: 'tabla', titulo: '5. Actividades desarrolladas', filas: 1, agregar: true, numerada: true, cols: [{ l: 'Ítem del presupuesto', t: 'item' }, { l: 'Frente de trabajo', t: 'frente' },
-          { l: 'Descripción (ejes, niveles, avance)', t: 'a' }] },
+        { tipo: 'frentes', clave: 's4', titulo: '5. Actividades desarrolladas (por frente de trabajo)' },
         { tipo: 'tabla', titulo: '6. Visitas, comités e instrucciones recibidas', filas: 1, agregar: true, cols: [{ l: 'Hora', t: 'h' }, { l: 'Entidad / persona', t: 't' },
           { l: 'Tema o instrucción', t: 'a' }, { l: 'Compromiso y responsable', t: 't' }] },
         { tipo: 'tabla', titulo: '7. Novedades e inconvenientes', filas: 1, agregar: true, cols: [{ l: 'Hora', t: 'h' }, { l: 'Tipo', t: 't', ay: 'Ej.: lluvia, falta de material, daño de equipo, accidente, orden de suspensión.' },
@@ -124,5 +123,51 @@
     }
     return h;
   }
-  window.INTERNOS = { especiales: { clima: seccionClima, personal: seccionPersonal }, docEspeciales: { clima: docClima, personal: docPersonal }, anexoFotos, resumenPersonal, CLIMA };
+
+  /* ---------- v1.3 · Sección especial: actividades desarrolladas por frente de trabajo ----------
+   * Se guardan como filas { c0: ítem, c1: frente, c2: descripción } (igual que antes), pero se diligencian agrupadas por frente (zona de la obra).
+   * Los frentes salen de Administración → Proyecto → Frentes de trabajo. Para la obra BYD hay uno solo: "Taller de concesionario". */
+  function frentesConf() { const J = window.JERL; return ((J && J.st && J.st.config.frentes) || []).map(f => f.nombre).filter(Boolean); }
+  function seccionFrentes(s, v, ro) {
+    const J = window.JERL, k = s.clave || 's4', nombres = frentesConf();
+    v[k] = (Array.isArray(v[k]) ? v[k] : []).filter(f => f && (f.c0 || f.c2 || f.c1));
+    v[k].forEach(f => { if (!f.c1 && nombres.length) f.c1 = nombres[0]; });
+    if (!v[k].length && !ro) nombres.forEach(n => v[k].push({ c0: '', c1: n, c2: '' }));
+    const caja = el('div', {}), cuerpo = el('div', {});
+    caja.append(el('div', { class: 'ayuda' }, 'Registre lo que se hizo hoy en cada frente de trabajo (zona de la obra donde se trabajó). En cada frente: elija el ítem del presupuesto y describa la actividad (ejes, niveles, cantidades aproximadas, avance). ' +
+      'Lo que escriba aquí pasa solo al cronograma: marca la semana como ejecutada y aparece en la columna "Actividades ejecutadas según registro fotográfico". Las fotos de estas actividades se toman abajo, en "Fotos del día", con el mismo frente e ítem.'));
+    const dibujar = () => {
+      cuerpo.innerHTML = '';
+      const otros = [...new Set(v[k].filter(f => f.c1 && !nombres.includes(f.c1)).map(f => f.c1))];
+      nombres.concat(otros).forEach(fr => {
+        const filas = v[k].filter(f => f.c1 === fr);
+        const bloque = el('div', { class: 'frente-bloque' }, el('h4', {}, 'Frente de trabajo: ' + fr + (otros.includes(fr) ? ' (nombre anterior del frente)' : '')));
+        if (!filas.length) bloque.append(el('div', { class: 'ayuda' }, ro ? 'Sin actividades en este frente.' : 'Sin actividades todavía en este frente.'));
+        filas.forEach((f, n) => {
+          const items = ((J && J.st && J.st.items) || []).filter(i => !J.itemEnFrente || J.itemEnFrente(i.item, fr) || i.item === f.c0);
+          bloque.append(el('div', { class: 'fila' }, el('div', { class: 'fila-n' }, String(n + 1)),
+            el('div', { class: 'campo mini' }, el('label', {}, 'Ítem del presupuesto'), el('select', { disabled: ro, onchange: e => { f.c0 = e.target.value; } }, el('option', { value: '' }, '—'),
+              items.map(i => el('option', { value: i.item, selected: f.c0 === i.item }, i.item + ' ' + i.descripcion)))),
+            el('div', { class: 'campo mini', style: 'flex:3' }, el('label', {}, 'Descripción de la actividad (ejes, niveles, avance)'), el('textarea', { rows: 2, disabled: ro, oninput: e => { f.c2 = e.target.value; } }, f.c2 || '')),
+            ro ? '' : el('button', { type: 'button', class: 'btn-x', title: 'Quitar actividad', onclick: () => { v[k].splice(v[k].indexOf(f), 1); dibujar(); } }, '×')));
+        });
+        if (!ro) bloque.append(el('button', { type: 'button', class: 'btn sec mini', onclick: () => { v[k].push({ c0: '', c1: fr, c2: '' }); dibujar(); } }, '+ Agregar actividad en ' + fr));
+        cuerpo.append(bloque);
+      });
+      if (!nombres.length && !otros.length) cuerpo.append(el('p', { class: 'chip warn' }, 'No hay frentes de trabajo configurados. El administrador los crea en Administración → Proyecto y parámetros → Frentes de trabajo.'));
+    };
+    dibujar(); caja.append(cuerpo); return caja;
+  }
+  function docFrentes(s, v, ctx) {
+    const k = s.clave || 's4', filas = (Array.isArray(v[k]) ? v[k] : []).filter(f => f && (f.c0 || f.c2)), nombres = frentesConf();
+    const grupos = [...new Set(nombres.concat(filas.map(f => f.c1 || nombres[0] || 'Sin frente')))];
+    let h = '<table><tr><th style="width:5%">N.º</th><th style="width:30%">Ítem del presupuesto</th><th>Descripción (ejes, niveles, avance)</th></tr>';
+    grupos.forEach(g => {
+      const l = filas.filter(f => (f.c1 || nombres[0] || 'Sin frente') === g);
+      h += `<tr><td colspan="3" class="lab"><b>Frente de trabajo: ${esc(g)}</b></td></tr>`;
+      h += l.length ? l.map((f, n) => { const it = (ctx.items || []).find(i => i.item === f.c0); return `<tr><td class="c">${n + 1}</td><td>${esc(it ? it.item + ' ' + it.descripcion : f.c0 || '')}</td><td>${esc(f.c2 || '')}</td></tr>`; }).join('') : '<tr><td colspan="3">Sin actividades registradas en este frente.</td></tr>';
+    });
+    return h + '</table>';
+  }
+  window.INTERNOS = { especiales: { clima: seccionClima, personal: seccionPersonal, frentes: seccionFrentes }, docEspeciales: { clima: docClima, personal: docPersonal, frentes: docFrentes }, anexoFotos, resumenPersonal, CLIMA };
 })();

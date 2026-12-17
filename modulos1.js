@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const J = window.JERL, { el, esc, fechaCO } = J, $ = J.$;
-  const MENU = [['inicio', 'Inicio'], ['bitacora', 'Bitácora diaria'], ['fotos', 'Fotos'], ['personal', 'Personal y asistencia'], ['cantidades', 'Cantidades'], ['avance', 'Cronograma y avance'],
+  const MENU = [['inicio', 'Inicio'], ['bitacora', 'Bitácora diaria'], ['personal', 'Personal y asistencia'], ['cantidades', 'Cantidades'], ['avance', 'Cronograma y avance'],
     ['actas', 'Actas de obra'], ['adicionales', 'Adicionales y no previstos'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario y traslados'], ['facturas', 'Facturas'], ['caja', 'Caja menor'], ['sst', 'SST'], ['documentos', 'Documentos'], ['admin', 'Administrador']];
   J.PANTALLAS = {};
   const main = () => $('#main');
@@ -74,7 +74,8 @@
           if (!navigator.onLine) return J.aviso('Para firmar se necesita señal.', 'naranja');
           const extra = datosAntes ? await datosAntes(p) : null; if (extra === false) return;
           const img = await J.pedirFirma(p.nombre); if (!img) return;
-          try { const r = await J.api('registros.firmar', { id: reg.id, paso: p.clave, firma: img, datos: extra || undefined }, { texto: 'Firmando…' }); J.aviso('Firmado: ' + p.nombre, 'verde'); alFirmar(r.registro); }
+          const conObs = extra && extra._obs !== undefined;   // v1.3: datosAntes puede devolver { _obs, _datos } para enviar una observación con la firma
+          try { const r = await J.api('registros.firmar', { id: reg.id, paso: p.clave, firma: img, datos: (conObs ? extra._datos : extra) || undefined, observacion: conObs ? extra._obs : undefined }, { texto: 'Firmando…' }); J.aviso('Firmado: ' + p.nombre, 'verde'); alFirmar(r.registro); }
           catch (e) { J.aviso(e.message, 'rojo'); }
         } }, 'Firmar') : ''));
     });
@@ -138,8 +139,8 @@
     if (!al.length) ca.append(el('p', {}, 'Sin alertas. Todo al día.'));
     al.forEach(x => ca.append(el('a', { class: 'alerta', href: x.modulo === 'admin' && /corrección/.test(x.mensaje) ? '#/admin/correcciones' : '#/' + (x.modulo === 'inicio' ? 'inicio' : x.modulo), style: 'border-left-color:' + (colores[x.nivel] || '#888') }, el('b', { style: 'color:' + (colores[x.nivel] || '#888') }, x.nivel.toUpperCase()), ' ', x.mensaje)));
     m.append(ca);
-    const accesos = [['bitacora', 'Bitácora de hoy', '#/bitacora/' + J.hoy(), 'R'], ['fotos', 'Buscar fotos', '#/fotos', 'V'], ['personal', 'Asistencia de hoy', '#/personal', 'R'], ['cantidades', 'Registrar medición', '#/cantidades', 'R'],
-      ['requisiciones', 'Nueva requisición', '#/requisiciones/nueva', 'R'], ['sst', 'Formatos SST', '#/sst', 'R'], ['avance', 'Cronograma y avance', '#/avance', 'V'], ['facturas', 'Facturas', '#/facturas', 'R'], ['caja', 'Caja menor', '#/caja', 'V']].filter(x => J.puede(x[0], x[3]));
+    const accesos = [['bitacora', 'Bitácora de hoy', '#/bitacora/' + J.hoy(), 'R'], ['personal', 'Asistencia de hoy', '#/personal', 'R'], ['cantidades', 'Registrar medición', '#/cantidades', 'R'],
+      ['requisiciones', 'Nueva requisición', '#/requisiciones/nueva', 'R'], ['sst', 'Formatos SST', '#/sst', 'R'], ['avance', 'Cronograma y avance', '#/avance', 'V'], ['facturas', 'Facturas', '#/facturas', 'R'], ['caja', 'Caja menor', '#/caja', 'V'], ['adicionales', 'Balance de adiciones', '#/adicionales/balance', 'V']].filter(x => J.puede(x[0], x[3]));
     if (accesos.length) m.append(el('h2', {}, 'Accesos rápidos'), el('div', { class: 'accesos' }, accesos.map(x => el('a', { class: 'btn sec', href: x[2] }, x[1]))));
   };
   J.descargarResumen = () => pdfResumen(J.st.ejecutivo);
@@ -252,7 +253,7 @@
     m.append(J.titulo('Fotos de la obra'));
     if (J.puede('fotos', 'R')) {
       const meta = { tipo: cfg.tiposEvidencia[0], frente: cfg.frentes[0].nombre, item: '', comentario: '' };
-      const itemsDe = () => J.st.items.filter(i => !meta.frente || (cfg.frentes.find(f => f.nombre === meta.frente) || { items: [] }).items.includes(i.item));
+      const itemsDe = () => J.st.items.filter(i => J.itemEnFrente(i.item, meta.frente));
       const selItem = el('select', { onchange: e => meta.item = e.target.value });
       const pintarItems = () => { selItem.innerHTML = ''; selItem.append(el('option', { value: '' }, 'Sin ítem')); itemsDe().forEach(i => selItem.append(el('option', { value: i.item }, i.item + ' ' + i.descripcion))); };
       pintarItems();

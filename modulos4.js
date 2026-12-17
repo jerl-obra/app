@@ -57,7 +57,7 @@
         el('p', { class: 'ayuda' }, (op.ayuda ? op.ayuda + ' ' : '') + 'Las fotos se toman aquí y quedan guardadas en este mismo documento: salen en su anexo fotográfico y en Drive, en la carpeta de ' + (DEP_MOD[op.modulo] || 'Técnica') + '. Llevan marca de agua (logo, obra, fecha y hora, GPS y quién la tomó).' + (op.obligatorio ? ' Sin al menos una foto, la app no deja firmar.' : '')));
       if (op.obligatorio && !fotos.length) caja.append(el('p', { class: 'chip bad' }, 'Falta la foto de evidencia'));
       if (!op.soloLectura && J.puede(op.modulo, 'R')) {
-        const itemsDe = () => J.st.items.filter(i => !meta.frente || (cfg.frentes.find(f => f.nombre === meta.frente) || { items: [] }).items.includes(i.item));
+        const itemsDe = () => J.st.items.filter(i => J.itemEnFrente(i.item, meta.frente));
         const selItem = el('select', { onchange: e => meta.item = e.target.value });
         const pintarItems = () => { selItem.innerHTML = ''; selItem.append(el('option', { value: '' }, 'Sin ítem')); itemsDe().forEach(i => selItem.append(el('option', { value: i.item, selected: meta.item === i.item }, i.item + ' ' + i.descripcion))); };
         pintarItems();
@@ -134,9 +134,9 @@
   };
 
   /* ======================= DOCUMENTOS: TODO LO DESCARGABLE, POR DEPENDENCIA ======================= */
-  const TIPO_TXT = { bitacora: 'Bitácora diaria', sst: 'Formato SST', requisicion: 'Requisición', traslado: 'Traslado o baja', acta: 'Acta de obra', adicional: 'Adicional / no previsto', nopago: 'Adicional NO PAGO (asume JERL)', factura: 'Factura', caja: 'Caja menor' };
+  const TIPO_TXT = { bitacora: 'Bitácora diaria', sst: 'Formato SST', requisicion: 'Requisición', traslado: 'Traslado o baja', acta: 'Acta de obra', adicional: 'Adicional / no previsto', nopago: 'Adicional NO PAGO (asume JERL)', factura: 'Factura', caja: 'Caja menor', balance: 'Balance de adiciones (mayores y menores cantidades)' };
   const RUTA = r => ({ bitacora: '#/bitacora/' + r.fecha, sst: '#/sst/' + r.subtipo + '/' + r.id, requisicion: '#/requisiciones/' + r.id, traslado: '#/inventario/traslado/' + r.id, acta: '#/actas/' + r.id,
-    adicional: '#/adicionales/' + r.id, nopago: '#/adicionales/nopago/' + r.id, factura: '#/facturas/' + r.id, caja: '#/caja/' + r.id })[r.tipo];
+    adicional: '#/adicionales/' + r.id, nopago: '#/adicionales/nopago/' + r.id, factura: '#/facturas/' + r.id, caja: '#/caja/' + r.id, balance: '#/adicionales/balance/' + r.id })[r.tipo];
   /** Cómo se descarga cada tipo de registro (los PDF de formulario se arman en la app; los Excel los llena el servidor). */
   const DESCARGA = {
     requisicion: r => J.api('excel.requisicion', { id: r.id }, { texto: 'Llenando la requisición…' }).then(descargarPar),
@@ -147,13 +147,14 @@
     sst: async r => { const g = await J.api('registros.obtener', { id: r.id, conFirmas: true }, { texto: 'Preparando el formato…' }); return J.DOC_SST(g.registro, g.flujo, ESQ[r.subtipo], 'pdf'); },
     adicional: async r => { const g = await J.api('registros.obtener', { id: r.id, conFirmas: true }, { texto: 'Preparando…' }); return J.DOC_ADICIONAL(g.registro, g.flujo); },
     nopago: r => docNoPago(r.id),
-    factura: r => J.api('excel.facturas', { logo: J.logoDataUrl }, { texto: 'Armando el cruce de facturas…' }).then(descargarPar)
+    factura: r => J.api('excel.facturas', { logo: J.logoDataUrl }, { texto: 'Armando el cruce de facturas…' }).then(descargarPar),
+    balance: r => J.api('excel.balance', { id: r.id, logo: J.logoDataUrl }, { texto: 'Llenando el balance…' }).then(descargarPar)
   };
   J.DESCARGA = DESCARGA;
   const REPORTES = [
     { dep: 'Técnica', mod: 'inicio', t: 'Resumen ejecutivo de la obra (PDF)', f: () => J.descargarResumen && J.descargarResumen() },
     { dep: 'Técnica', mod: 'bitacora', t: 'Registro de control de lluvias (Excel y PDF)', pide: 'mes', f: (a, ms, dia) => J.api('excel.lluvias', { anio: a, mes: ms, fecha: dia }, { texto: 'Llenando lluvias…' }).then(descargarPar) },
-    { dep: 'Técnica', mod: 'cronograma', t: 'Cronograma de obra (Excel y PDF)', f: () => J.api('excel.cronograma', { corte: J.hoy() }, { texto: 'Llenando el cronograma…' }).then(descargarPar) },
+    { dep: 'Técnica', mod: 'cronograma', t: 'Cronograma de actividades – programado vs. ejecutado (Excel y PDF)', f: () => J.api('excel.cronograma', { corte: J.hoy(), logo: J.logoDataUrl }, { texto: 'Llenando el cronograma…' }).then(descargarPar) },
     { dep: 'Técnica', mod: 'avance', t: 'Avance de obra con curva S (Excel y PDF)', f: () => J.api('excel.avance', { corte: J.hoy() }, { texto: 'Llenando el avance…' }).then(descargarPar) },
     { dep: 'SST', mod: 'sst', t: 'Control mensual del plan SST (PDF)', pide: 'mes', f: (a, ms) => J.reporteCumplimientoSST(a, ms) },
     { dep: 'SST', mod: 'personal', t: 'Control de personal y horas extra (Excel y PDF)', pide: 'mes', f: (a, ms) => J.api('excel.personal', { anio: a, mes: ms }, { texto: 'Llenando el control de personal…' }).then(descargarPar) },
@@ -364,7 +365,7 @@
     }
     return caja;
   };
-  window.FLUJO_MOD = { bitacora: 'bitacora', requisicion: 'requisiciones', traslado: 'inventario', adicional: 'adicionales', nopago: 'adicionales', acta: 'actas', sst: 'sst', factura: 'facturas', caja: 'caja' };
+  window.FLUJO_MOD = { bitacora: 'bitacora', requisicion: 'requisiciones', traslado: 'inventario', adicional: 'adicionales', nopago: 'adicionales', acta: 'actas', sst: 'sst', factura: 'facturas', caja: 'caja', balance: 'adicionales' };
 
   /* ======================= ADMINISTRADOR: CORRECCIONES Y VER PERFIL COMO ======================= */
   const P = J.ADMIN_P || {};
@@ -419,13 +420,12 @@
   /* ======================= AYUDA EN CADA PANTALLA ======================= */
   const AYUDA = {
     inicio: 'Arriba está el resumen de toda la obra (igual para todos). Abajo, "Mis alertas y pendientes": lo que le toca a usted hoy. Toque una alerta para ir directo a resolverla.',
-    bitacora: '1) Abra la bitácora de hoy. 2) Llene las secciones (cada campo explica sus opciones). 3) Guardar borrador. 4) Tome las fotos del día en "Fotos de evidencia" (obligatoria al menos una). 5) Firme "Elaboró". Para corregir algo ya firmado use "Pedir corrección".',
-    fotos: 'Este módulo solo busca fotos. Para tomar una foto, abra el formato al que pertenece (bitácora, medición, requisición, SST…) y use "Tomar foto" allí.',
+    bitacora: '1) Abra la bitácora de hoy. 2) Llene las secciones (cada campo explica sus opciones). En la 5 registre las actividades de cada frente de trabajo (hoy: Taller de concesionario): pasan solas al cronograma. 3) Guardar borrador. 4) Tome las fotos del día en "Fotos del día", aquí mismo (obligatoria al menos una). 5) Firme "Elaboró". Para corregir algo ya firmado use "Pedir corrección".',
     personal: 'Marque a cada trabajador con Asiste, NA, P, I o B. Ajuste horas al final del día y pulse "Guardar y cerrar el día".',
     cantidades: 'Toque el ítem → Nueva medición → escriba las medidas → tome la foto de lo medido (obligatoria) → Guardar medición.',
-    avance: 'Las fechas reales se escriben en la tabla. La Ing. Residente y el Administrador también pueden cambiar las fechas propuestas aquí mismo.',
+    avance: 'Arriba, el cronograma por semanas: gris = programado, azul = ejecutado. La Residente y el Administrador tocan las casillas grises para programar y pueden importar el cronograma desde el Excel JERL. Quien tenga permiso marca lo ejecutado y edita las notas; las semanas con mediciones (M) o bitácora (B) se marcan solas. Abajo: fechas detalladas, atrasos y curva S.',
     actas: '+ Nueva acta → fecha de corte → Ver vista previa → Crear acta → fotos (opcional) → firmas → Descargar.',
-    adicionales: 'Adicionales y no previstos que SÍ se cobran. Para obra extra que JERL asume, use el botón "NO PAGO (asume JERL)".',
+    adicionales: 'Adicionales y no previstos que SÍ se cobran. Use "Balance de adiciones" para el documento de mayores y menores cantidades y obras complementarias (allí se cargan las cotizaciones). Para obra extra que JERL asume, use "NO PAGO (asume JERL)".',
     requisiciones: 'Solicita → aprueba la Residente → Compras → recibido en obra (con foto obligatoria de lo que llegó).',
     inventario: '+ Elemento (foto obligatoria; en equipos: serial, garantía y alquiler) · + Traslado o baja (foto obligatoria al entregar). Toque un elemento para editarlo.',
     facturas: '+ Nueva factura → Escanear o fotografiar la factura → datos → líneas de la requisición → Guardar → Firmar.',

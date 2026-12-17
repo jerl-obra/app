@@ -11,6 +11,8 @@
   J.money = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-CO');
   J.num = (n, d = 2) => (Number(n) || 0).toLocaleString('es-CO', { maximumFractionDigits: d });
   J.pct = n => (Math.round((Number(n) || 0) * 1000) / 10).toLocaleString('es-CO') + ' %';
+  /** ¿El ítem pertenece al frente? Un frente sin lista de ítems abarca todos los ítems del presupuesto. */
+  J.itemEnFrente = (item, frente) => { if (!frente) return true; const f = ((J.st && J.st.config.frentes) || []).find(x => x.nombre === frente); return !f || !(f.items || []).length || f.items.includes(item); };
   J.puede = (modulo, nivel) => { const N = { B: 0, V: 1, R: 2, A: 3 }; return J.st && N[(J.st.permisos || {})[modulo] || 'B'] >= N[nivel]; };
 
   /* ---------- avisos ---------- */

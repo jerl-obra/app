@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const J = window.JERL, { el, fechaCO } = J;
-  const MODS = [['inicio', 'Inicio'], ['bitacora', 'Bitácora'], ['fotos', 'Fotos'], ['personal', 'Personal'], ['cantidades', 'Cantidades'], ['cronograma', 'Cronograma (fechas reales)'], ['avance', 'Avance'],
+  const MODS = [['inicio', 'Inicio'], ['bitacora', 'Bitácora'], ['fotos', 'Fotos (sin menú: se usan dentro de cada módulo)'], ['personal', 'Personal'], ['cantidades', 'Cantidades'], ['cronograma', 'Cronograma (fechas reales)'], ['avance', 'Avance'],
     ['actas', 'Actas'], ['adicionales', 'Adicionales'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario'], ['sst', 'SST'], ['documentos', 'Documentos'], ['admin', 'Administrador'], ['facturas', 'Facturas'], ['caja', 'Caja menor']];
   const PEST = [['usuarios', 'Usuarios'], ['permisos', 'Permisos por rol'], ['cargos', 'Cargos'], ['proyecto', 'Proyecto y parámetros'], ['presupuesto', 'Presupuesto y cronograma base'],
     ['tablas', 'Tablas base'], ['festivos', 'Festivos'], ['temporales', 'Permisos temporales'], ['delegaciones', 'Delegaciones'], ['sstper', 'Periodicidad SST'], ['correcciones', 'Solicitudes de corrección'], ['vercomo', 'Ver perfil como'], ['auditoria', 'Auditoría']];
@@ -62,7 +62,7 @@
   P.proyecto = async (c, adm) => {
     const p = JSON.parse(JSON.stringify(J.st.config.proyecto)), a = JSON.parse(JSON.stringify(J.st.config.aiu)), j = JSON.parse(JSON.stringify(J.st.config.jornada)), al = JSON.parse(JSON.stringify(J.st.config.alertasCfg || {}));
     const f = (o, k, l, t, ay) => J.campo(l, J.inp(t || 'text', o[k], v => o[k] = v, { step: 'any', disabled: !adm }), ay);
-    c.append(el('h3', {}, 'Datos del proyecto'), f(p, 'nombre', 'Nombre'), f(p, 'ciudad', 'Ciudad'), f(p, 'contratista', 'Contratista'), f(p, 'contrato', 'Contrato No.', 'text', 'Pendiente por definir.'),
+    c.append(el('h3', {}, 'Datos del proyecto'), f(p, 'nombre', 'Nombre'), f(p, 'ciudad', 'Ciudad'), f(p, 'contratista', 'Contratista'), f(p, 'contrato', 'Contrato No.', 'text', 'Pendiente por definir.'), f(p, 'objeto', 'Objeto del contrato', 'text', 'Tal como aparece en el contrato. Sale en el título del Balance de adiciones.'),
       f(p, 'interventoria', 'Interventoría / supervisión'), f(p, 'anticipo', 'Valor del anticipo', 'number'), f(p, 'inicioSemanas', 'Inicio de la semana 1 (curva S)', 'date', 'Lunes desde el que se cuentan las semanas del avance.'),
       f(p, 'inicioSST', 'Inicio del control SST', 'date', 'Fecha desde la que la app exige las periodicidades SST (por defecto, la misma de la semana 1). Use la fecha real de inicio de la obra.'),
       el('h3', {}, 'AIU e IVA (en decimales: 0.25 = 25 %)'), el('div', { class: 'fila-in' }, f(a, 'a', 'Administración', 'number'), f(a, 'i', 'Imprevistos', 'number'), f(a, 'u', 'Utilidad', 'number'), f(a, 'iva', 'IVA sobre utilidad', 'number')),
@@ -74,10 +74,10 @@
       f(al, 'plazoAdicionalDias', 'Plazo (días)', 'number'));
     if (adm) c.append(el('button', { class: 'btn', onclick: async () => { ['anticipo'].forEach(k => p[k] = Number(p[k]) || 0); ['a', 'i', 'u', 'iva'].forEach(k => a[k] = Number(a[k]) || 0);
       await guardarCfg('proyecto', p); await guardarCfg('aiu', a); await guardarCfg('jornada', j); al.horaBitacora = Number(al.horaBitacora) || 17; al.plazoAdicionalDias = Number(al.plazoAdicionalDias) || 0; await guardarCfg('alertasCfg', al); } }, 'Guardar'));
-    c.append(el('h3', {}, 'Frentes de trabajo'), el('p', { class: 'ayuda' }, 'Los códigos son provisionales (los ajusta JERL). Se usan en el nombre de las fotos.'));
+    c.append(el('h3', {}, 'Frentes de trabajo'), el('p', { class: 'ayuda' }, 'Frente de trabajo = zona de la obra donde se trabaja. La bitácora organiza las "Actividades desarrolladas" por frente. Para la obra BYD hay un solo frente: Taller de concesionario. Si deja vacía la lista de ítems, el frente abarca todos los ítems del presupuesto (incluidas las obras complementarias nuevas). El código se usa en el nombre de las fotos.'));
     const fr = JSON.parse(JSON.stringify(J.st.config.frentes));
     const tf = el('div', {}); const pf = () => { tf.innerHTML = ''; fr.forEach((x, i) => tf.append(el('div', { class: 'fila' }, J.campo('Frente', J.inp('text', x.nombre, v => x.nombre = v)), J.campo('Código', J.inp('text', x.codigo, v => x.codigo = v)),
-      J.campo('Ítems (separados por coma)', J.inp('text', (x.items || []).join(', '), v => x.items = v.split(',').map(s => s.trim()).filter(Boolean))), el('button', { class: 'btn-x', onclick: () => { fr.splice(i, 1); pf(); } }, '×')))); };
+      J.campo('Ítems (separados por coma; vacío = todos)', J.inp('text', (x.items || []).join(', '), v => x.items = v.split(',').map(s => s.trim()).filter(Boolean))), el('button', { class: 'btn-x', onclick: () => { fr.splice(i, 1); pf(); } }, '×')))); };
     pf(); c.append(tf); if (adm) c.append(el('button', { class: 'btn sec mini', onclick: () => { fr.push({ nombre: '', codigo: '', items: [] }); pf(); } }, '+ Frente'), el('button', { class: 'btn', onclick: () => guardarCfg('frentes', fr) }, 'Guardar frentes'));
     c.append(el('h3', {}, 'Tipos de evidencia (carpetas de fotos)'));
     const te = el('textarea', { rows: 4 }, (J.st.config.tiposEvidencia || []).join('\n'));
@@ -86,10 +86,10 @@
   };
   P.presupuesto = async (c, adm) => {
     const it = JSON.parse(JSON.stringify(J.st.items));
-    c.append(el('p', { class: 'ayuda' }, 'Presupuesto contractual y cronograma propuesto (línea base). Están bloqueados para todos: solo el Administrador los modifica y cada cambio queda en la auditoría. Tipo de medición: área, volumen, peso (kg/m × longitud), días, conteo o viajes.'));
+    c.append(el('p', { class: 'ayuda' }, 'Presupuesto contractual y cronograma propuesto (línea base). Están bloqueados para todos: solo el Administrador los modifica y cada cambio queda en la auditoría. Tipo de medición: área, volumen, peso (kg/m × longitud), longitud (metros lineales), días, conteo o viajes.'));
     const t = el('table', { class: 'tdatos' }, el('tr', {}, ['Ítem', 'Descripción', 'Und', 'Cantidad', 'Vr. unitario', 'Frente', 'Tipo de medición', 'Inicio propuesto', 'Fin propuesto'].map(h => el('th', {}, h))));
     it.forEach(x => t.append(el('tr', {}, el('td', {}, x.item), ...[['descripcion', 'text'], ['und', 'text'], ['cantidad', 'number'], ['vu', 'number']].map(([k, ty]) => el('td', {}, J.inp(ty, x[k], v => x[k] = v, { disabled: !adm, step: 'any' }))),
-      el('td', {}, J.sel(J.st.config.frentes.map(f => f.nombre), x.frente, v => x.frente = v)), el('td', {}, J.sel(['area', 'volumen', 'peso', 'dias', 'conteo', 'viajes'], x.tipoMedicion, v => x.tipoMedicion = v)),
+      el('td', {}, J.sel(J.st.config.frentes.map(f => f.nombre), x.frente, v => x.frente = v)), el('td', {}, J.sel(['area', 'volumen', 'peso', 'longitud', 'dias', 'conteo', 'viajes'], x.tipoMedicion, v => x.tipoMedicion = v)),
       el('td', {}, J.inp('date', x.inicioProp, v => x.inicioProp = v, { disabled: !adm })), el('td', {}, J.inp('date', x.finProp, v => x.finProp = v, { disabled: !adm })))));
     c.append(el('div', { class: 'scroll' }, t), el('p', {}, 'Costo directo: ', el('b', {}, J.money(it.reduce((s, x) => s + x.cantidad * x.vu, 0)))));
     if (adm) c.append(el('button', { class: 'btn', onclick: async () => { if (!(await J.confirmar('Va a modificar la línea base del contrato. ¿Continuar?'))) return; try { await J.api('items.guardarBase', { items: it }); await J.cargarInicio(); J.aviso('Guardado', 'verde'); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Guardar presupuesto y cronograma'));
