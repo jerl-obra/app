@@ -75,7 +75,7 @@ select.mal{background:var(--suave);color:var(--rojo);font-weight:700}
 .pestanas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.pestanas a{padding:7px 12px;border-radius:99px;background:#fff;border:1px solid var(--linea);color:var(--carbon);text-decoration:none;font-size:13px}.pestanas a.activo{background:var(--carbon);color:#fff}
 .grafico{width:100%;max-width:760px;height:auto;border:1px solid var(--linea);border-radius:10px;background:#fff}
 .modal-fondo{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center}
-.modal{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}@media(min-width:700px){.modal-fondo{align-items:center}.modal{border-radius:16px}}
+.modal{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px;position:relative}.modal-x{position:absolute;top:8px;right:10px;border:0;background:transparent;font-size:26px;line-height:1;cursor:pointer;color:#555;padding:4px 8px}.modal h2{padding-right:34px}@media(min-width:700px){.modal-fondo{align-items:center}.modal{border-radius:16px}}
 .modal-pie{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:12px;position:sticky;bottom:-16px;background:#fff;padding:8px 0}
 .pad{width:100%;height:auto;border:2px dashed var(--grafito);border-radius:10px;touch-action:none;background:#fff}
 #avisos{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:grid;gap:6px;width:min(560px,94vw);pointer-events:none}
@@ -103,6 +103,7 @@ select.mal{background:var(--suave);color:var(--rojo);font-weight:700}
 .cot-linea{border-left:4px solid var(--linea)}.cot-mal{border-left-color:var(--mal)}.cot-preg{background:#FFF4C2;border-radius:9px;padding:8px;margin:4px 0 8px}
 .chip.bad{white-space:normal}.chip.warn{white-space:normal}
 .frente-bloque{border:1px solid var(--linea);border-radius:12px;padding:8px 10px;margin:6px 0 10px;background:#FAFAF8}.frente-bloque h4{margin:2px 0 6px}
+.aviso-ok{background:#E8F5E9;border-left:4px solid var(--ok,#2e7d32)}
 </style>
 </head>
 <body>

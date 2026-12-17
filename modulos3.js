@@ -118,9 +118,11 @@
     let reg = null, flujo = null, fotos = [];
     const cz = await J.api('facturas.cruce', {});
     if (id !== 'nueva') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; fotos = (await J.api('fotos.listar', { registroId: id })).fotos; }
-    const d = reg ? reg.datos : { proveedor: '', nit: '', numero: '', fecha: J.hoy(), observaciones: '', lineas: [] };
+    const bk = J.borrador({ tipo: 'factura', id: reg && reg.id, titulo: reg ? 'Factura ' + reg.consecutivo : 'Nueva factura' });
+    const d = bk.inicial(reg ? reg.datos : { proveedor: '', nit: '', numero: '', fecha: J.hoy(), observaciones: '', lineas: [] });
     const editable = !J.soloLectura(reg, 'facturas');
     m.append(J.titulo(reg ? 'Factura ' + reg.consecutivo : 'Nueva factura', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/facturas' }, 'Volver')));
+    const zonaB = el('div', {}); m.append(zonaB);
     const pendientes = [];
     if (!reg && editable) { const lst = el('div', { class: 'chips' });
       m.append(el('div', { class: 'card' }, el('h2', {}, '1. Escanee o fotografíe la factura'), el('p', { class: 'ayuda' }, 'Empiece por aquí: "Escanear documento" deja la factura en blanco y negro, más legible. También puede subir el PDF de la factura electrónica. Queda guardada con la factura y su traza (quién, cuándo, dónde). Luego llene los datos con la factura a la vista.'),
@@ -148,30 +150,37 @@
       recalcular();
     };
     async function agregarDeReq() {
-      const reqs = cz.requisiciones.filter(r => r.aprobada);
-      if (!reqs.length) return J.aviso('No hay requisiciones aprobadas para citar.', 'naranja');
+      // v1.4: solo líneas con algo pendiente por facturar que no estén ya en esta factura; nada viene marcado
+      const yaAqui = (r, l) => d.lineas.some(x => x.reqId === r.id && x.idx === l.idx);
+      const enEsta = (r, l) => reg ? (reg.datos.lineas || []).filter(x => x.reqId === r.id && x.idx === l.idx).reduce((s, x) => s + Number(x.cantidad || 0), 0) : 0;
+      const pendDe = (r, l) => Math.max(0, Math.round((l.pedida - l.facturada + enEsta(r, l)) * 10000) / 10000);
+      const reqs = cz.requisiciones.filter(r => r.aprobada).map(r => Object.assign({}, r, { lineas: r.lineas.filter(l => pendDe(r, l) > 0 && !yaAqui(r, l)) })).filter(r => r.lineas.length);
+      if (!reqs.length) return J.aviso('No hay requisiciones aprobadas con materiales pendientes por facturar.', 'naranja');
       let sel = reqs[reqs.length - 1].id; const lista = el('div', {}), marc = {};
       const pintarL = () => { lista.innerHTML = ''; const r = reqs.find(x => x.id === sel);
-        r.lineas.forEach(l => { const pend = Math.max(0, l.pedida - l.facturada); marc[l.idx] = marc[l.idx] ?? (pend > 0);
+        lista.append(el('div', { class: 'barra' }, el('button', { class: 'btn sec mini', onclick: () => { r.lineas.forEach(l => marc[l.idx] = true); pintarL(); } }, 'Marcar todos'), el('button', { class: 'btn sec mini', onclick: () => { r.lineas.forEach(l => marc[l.idx] = false); pintarL(); } }, 'Desmarcar todos')));
+        r.lineas.forEach(l => { const pend = pendDe(r, l); marc[l.idx] = marc[l.idx] ?? false;
           lista.append(el('label', { class: 'chkl' }, el('input', { type: 'checkbox', checked: marc[l.idx], onchange: e => marc[l.idx] = e.target.checked }),
             ' ' + l.descripcion + ' · pedida ' + J.num(l.pedida, 4) + ' ' + (l.und || '') + ' · ya facturada ' + J.num(l.facturada, 4) + ' · pendiente ' + J.num(pend, 4))); }); };
       const s = J.sel(reqs.map(r => ({ v: r.id, t: 'No. ' + r.consecutivo + ' · ' + fechaCO(r.fecha) + ' · ' + r.estado })), sel, v => { sel = v; Object.keys(marc).forEach(k => delete marc[k]); pintarL(); });
       pintarL();
-      const ok = await J.modal('Agregar líneas de una requisición', el('div', {}, J.campo('Requisición', s, 'Solo aparecen las aprobadas por la Ing. Residente.'), el('p', { class: 'ayuda' }, 'Marque los materiales que trae esta factura. La cantidad se propone con lo pendiente por facturar; ajústela a lo que dice la factura.'), lista),
+      const ok = await J.modal('Agregar líneas de una requisición', el('div', {}, J.campo('Requisición', s, 'Solo aparecen las aprobadas por la Ing. Residente que todavía tienen materiales sin facturar.'), el('p', { class: 'ayuda' }, 'Marque solo los materiales que trae esta factura (ninguno viene marcado). Los materiales que ya se facturaron completos en otras facturas no aparecen. La cantidad se propone con lo pendiente por facturar; ajústela a lo que dice la factura.'), lista),
         [{ t: 'Cancelar', v: false, c: 'sec' }, { t: 'Agregar', v: true }]);
       if (!ok) return;
       const r = reqs.find(x => x.id === sel);
-      r.lineas.filter(l => marc[l.idx]).forEach(l => { if (d.lineas.some(x => x.reqId === r.id && x.idx === l.idx)) return;
-        const pend = Math.max(0, l.pedida - l.facturada); d.lineas.push({ reqId: r.id, reqNo: r.consecutivo, idx: l.idx, descripcion: l.descripcion, und: l.und, cantidad: pend, vu: '', pendiente: pend }); });
+      if (!r.lineas.some(l => marc[l.idx])) return J.aviso('No marcó ningún material.', 'naranja');
+      r.lineas.filter(l => marc[l.idx]).forEach(l => { if (yaAqui(r, l)) return;
+        const pend = pendDe(r, l); d.lineas.push({ reqId: r.id, reqNo: r.consecutivo, idx: l.idx, descripcion: l.descripcion, und: l.und, cantidad: pend, vu: '', pendiente: pend }); });
       pintar();
     }
     pintar(); m.append(caja);
+    if (editable) bk.vigilar(() => d, caja, zonaB);
     if (editable) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => {
-      d.lineas = d.lineas.filter(l => l.descripcion); d.lineas.forEach(l => delete l.pendiente);
-      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'factura', fecha: d.fecha || J.hoy(), datos: d } }, { texto: 'Guardando factura…' });
+      const datos = Object.assign({}, d, { lineas: d.lineas.filter(l => l.descripcion).map(l => { const x = Object.assign({}, l); delete x.pendiente; return x; }) });
+      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'factura', fecha: d.fecha || J.hoy(), datos } }, { texto: 'Guardando factura…' }); bk.limpiar();
         for (const a of pendientes) await J.subirSoporte(a, 'facturas', r.registro.id, 'Factura ' + (d.numero || '') + ' · ' + r.registro.consecutivo);
         J.aviso(reg ? 'Factura guardada.' : pendientes.length ? 'Factura y soporte guardados. Revise y fírmela.' : 'Factura guardada. Ahora suba el soporte y fírmela.', 'verde'); J.ir('#/facturas/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
-    } }, reg ? 'Guardar cambios' : 'Guardar factura')));
+    } }, reg ? 'Guardar cambios' : 'Guardar factura'), J.botonEliminarBorrador(reg, '#/facturas')));
     if (!reg) return;
     const sop = el('div', { class: 'card' }, el('h2', {}, 'Soporte de la factura (obligatorio) · ' + fotos.length), el('p', { class: 'ayuda' }, 'Tome una foto legible de la factura (sale con marca de agua: obra, fecha, hora y GPS) o suba el PDF de la factura electrónica. Sin soporte no se puede firmar.'), listaSoportes(fotos));
     if (reg.estado !== 'Anulado' && J.puede('facturas', 'R')) sop.append(el('div', { class: 'barra' }, selectorSoporte(async a => { try { await J.subirSoporte(a, 'facturas', reg.id, 'Factura ' + (d.numero || '') + ' · ' + reg.consecutivo); J.aviso('Soporte guardado', 'verde'); J.ir('#/facturas/' + id); } catch (e) { J.aviso(e.message, 'rojo'); } })));
@@ -225,7 +234,8 @@
     let reg = null, flujo = null, fotos = [];
     if (id !== 'nueva') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; fotos = (await J.api('fotos.listar', { prefijo: id + ':' })).fotos; }
     const sig = res.cajas.reduce((a, c) => Math.max(a, Number(c.datos.numero || 0)), 0) + 1, ant = res.cajas.filter(c => String(c.anulado) !== 'true')[0];
-    const d = reg ? reg.datos : { numero: sig, responsable: J.st.yo.nombre, cargo: J.st.yo.cargo || '', fechaIngreso: J.hoy(), valor: '', reposicion: { numero: ant ? ant.datos.numero : '', valor: '', descripcion: '' }, gastos: [], observaciones: '' };
+    const bk = J.borrador({ tipo: 'caja', id: reg && reg.id, titulo: reg ? reg.consecutivo : 'Nueva caja menor' });
+    const d = bk.inicial(reg ? reg.datos : { numero: sig, responsable: J.st.yo.nombre, cargo: J.st.yo.cargo || '', fechaIngreso: J.hoy(), valor: '', reposicion: { numero: ant ? ant.datos.numero : '', valor: '', descripcion: '' }, gastos: [], observaciones: '' });
     d.reposicion = d.reposicion || {}; d.gastos = d.gastos || [];
     const editable = !J.soloLectura(reg, 'caja');
     m.append(J.titulo(reg ? reg.consecutivo : 'Nueva caja menor', reg ? J.chipEstado(reg.estado === 'Borrador' ? 'Abierta' : reg.estado) : '', el('a', { class: 'btn sec', href: '#/caja' }, 'Volver')));
@@ -242,15 +252,17 @@
         J.campo('Caja anterior N°', J.inp('number', d.reposicion.numero, v => d.reposicion.numero = v, { disabled: !editable })),
         J.campo('Valor de la reposición ($)', J.inp('number', d.reposicion.valor, v => { d.reposicion.valor = v; resumen(); }, { disabled: !editable, step: 'any' })),
         J.campo('Descripción', J.inp('text', d.reposicion.descripcion, v => d.reposicion.descripcion = v, { disabled: !editable, placeholder: 'REPOSICIÓN CAJA MENOR No.' + (d.reposicion.numero || '') }), 'Vacío = "REPOSICIÓN CAJA MENOR No." + número.')));
-    m.append(cab);
+    const zonaB = el('div', {}); m.append(zonaB, cab);
+    if (editable) bk.vigilar(() => d, cab, zonaB);
     const resBox = el('div', { class: 'kpis' });
     const resumen = () => { const t = totalesCaja({ datos: d }); resBox.innerHTML = ''; resBox.append(kpi('Valor caja', J.money(t.valor)), kpi('Reposición', J.money(t.rep)), kpi('Gastos', J.money(t.gastado), (d.gastos || []).length + ' gasto(s)'), kpi('Saldo', J.money(t.saldo), t.saldo < 0 ? 'Negativo' : '', colorSaldo(t))); };
     resumen(); m.append(resBox);
     const guardar = async (msg) => {
       const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'caja', fecha: d.fechaIngreso || J.hoy(), datos: d } }, { texto: 'Guardando caja menor…' });
+      bk.limpiar();
       if (msg) J.aviso(msg, 'verde'); return r.registro;
     };
-    if (editable) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => { try { const r = await guardar(reg ? 'Guardado.' : 'Caja creada. Ahora registre los gastos.'); J.ir('#/caja/' + r.id); } catch (e) { J.aviso(e.message, 'rojo'); } } }, reg ? 'Guardar datos de la caja' : 'Crear caja y continuar con los gastos')));
+    if (editable) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => { try { const r = await guardar(reg ? 'Guardado.' : 'Caja creada. Ahora registre los gastos.'); J.ir('#/caja/' + r.id); } catch (e) { J.aviso(e.message, 'rojo'); } } }, reg ? 'Guardar datos de la caja' : 'Crear caja y continuar con los gastos'), J.botonEliminarBorrador(reg && !(reg.datos.gastos || []).length ? reg : null, '#/caja')));
     if (!reg) return;
     const sopDe = g => fotos.filter(f => f.registroId === reg.id + ':' + g.id);
     const gastoModal = async (g) => {

@@ -489,18 +489,19 @@
     let reg = null, flujo = null;
     if (id !== 'nuevo') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
     const pr = base.proyecto || {}, items = base.items;
-    const d = reg ? reg.datos : { contrato: pr.contrato || '', objeto: pr.objeto || '', elaboro: J.st.yo.nombre, fechaDoc: J.hoy(), aiu: { a: (base.aiu || {}).a || 0, i: (base.aiu || {}).i || 0, u: (base.aiu || {}).u || 0 },
-      lineas: items.map(i => ({ item: i.item, actividad: i.descripcion, und: i.und, cant: Number(i.cantidad), vu: Number(i.vu), mayores: 0, menores: 0 })), comp: [], cotizaciones: [], adicionales: [], desdeAdicional: {} };
+    const bk = J.borrador({ tipo: 'balance', id: reg && reg.id, titulo: reg ? 'Balance ' + reg.consecutivo : 'Nuevo balance de adiciones' });
+    const d = bk.inicial(reg ? reg.datos : { contrato: pr.contrato || '', objeto: pr.objeto || '', elaboro: J.st.yo.nombre, fechaDoc: J.hoy(), aiu: { a: (base.aiu || {}).a || 0, i: (base.aiu || {}).i || 0, u: (base.aiu || {}).u || 0 },
+      lineas: items.map(i => ({ item: i.item, actividad: i.descripcion, und: i.und, cant: Number(i.cantidad), vu: Number(i.vu), mayores: 0, menores: 0 })), comp: [], cotizaciones: [], adicionales: [], desdeAdicional: {} });
     ['lineas', 'comp', 'cotizaciones', 'adicionales'].forEach(k => d[k] = d[k] || []); d.desdeAdicional = d.desdeAdicional || {}; d.aiu = d.aiu || {};
     const elaborado = reg && Object.keys(reg.firmas || {}).length > 0;
     const ro = !J.puede('adicionales', 'R') || !!J.vistaComo || (reg && (reg.estado === 'Anulado' || (elaborado && !reg.puedeEditar && J.st.yo.rol !== 'Administrador'))) || (reg && reg.estado === 'Aprobado');
     m.append(J.titulo(reg ? 'Balance ' + reg.consecutivo : 'Nuevo balance de adiciones', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/adicionales/balance' }, 'Volver')));
-    const zona = el('div', {}); m.append(zona);
+    const zonaB = el('div', {}), zona = el('div', {}); m.append(zonaB, zona);
     const ctx = { d, items, base, reg };
     ctx.guardar = async (silencio) => {
       d.descripcion = 'Mayores y menores cantidades' + (d.comp.length ? ' + ' + d.comp.length + ' obra(s) complementaria(s)' : '');
       const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'balance', fecha: reg ? reg.fecha : J.hoy(), datos: d } }, { texto: 'Guardando el balance…' });
-      const nuevo = !reg; reg = r.registro; ctx.reg = reg; Object.assign(d, reg.datos);
+      bk.limpiar(); const nuevo = !reg; reg = r.registro; ctx.reg = reg; Object.assign(d, reg.datos);
       if (!silencio) J.aviso('Balance guardado: ' + reg.consecutivo, 'verde');
       if (nuevo) history.replaceState(null, '', '#/adicionales/balance/' + reg.id);
       return reg;
@@ -619,9 +620,11 @@
       if (d.aplicado) zona.append(el('div', { class: 'card' }, el('h2', {}, 'Cambios aplicados al presupuesto, cronograma y avance'), el('p', { class: 'ayuda' }, 'El ' + String(d.aplicado.fecha).replace('T', ' ').slice(0, 16) + ' (' + d.aplicado.por + ').'),
         el('ul', {}, (d.aplicado.cambios || []).map(x => el('li', {}, x)))));
       zona.append(el('div', { class: 'barra' }, el('button', { class: 'btn sec', onclick: async () => { try { descargarPar(await J.api('excel.balance', { id: reg.id, logo: J.logoDataUrl }, { texto: 'Llenando el balance…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Descargar balance (Excel y PDF)'),
-        J.st.yo.rol === 'Administrador' || (J.puede('adicionales', 'A') && !elaborado) ? el('button', { class: 'btn sec rojo', onclick: () => J.anular(reg, '#/adicionales/balance') }, 'Anular') : ''));
+        J.botonEliminarBorrador(reg, '#/adicionales/balance'),
+        reg.estado !== 'Borrador' && (J.st.yo.rol === 'Administrador' || (J.puede('adicionales', 'A') && !elaborado)) ? el('button', { class: 'btn sec rojo', onclick: () => J.anular(reg, '#/adicionales/balance') }, 'Anular') : ''));
     };
     pintar();
+    if (!ro) bk.vigilar(() => d, zona, zonaB);
   }
   /* ======================= FOTOS: YA NO HAY MENÚ PROPIO (v1.3) ======================= */
   J.PANTALLAS.fotos = async (m) => {
@@ -629,6 +632,29 @@
       el('ul', {}, [['#/bitacora/' + J.hoy(), 'Bitácora diaria → "Fotos del día"'], ['#/cantidades', 'Cantidades → foto de cada medición'], ['#/requisiciones', 'Requisiciones → fotos de lo recibido'], ['#/inventario', 'Inventario y traslados → foto del elemento y del traslado'],
         ['#/facturas', 'Facturas → foto o escaneo de la factura'], ['#/caja', 'Caja menor → soportes de cada gasto'], ['#/sst', 'SST → evidencia de cada formato'], ['#/adicionales', 'Adicionales, NO PAGO y balance → fotos y soportes'], ['#/actas', 'Actas → fotos del acta'], ['#/avance', 'Cronograma → fotos de cada ítem por semana']]
         .filter(x => J.puede(x[0].split('/')[1], 'V')).map(x => el('li', {}, el('a', { href: x[0] }, x[1]))))));
+  };
+
+  /* ======================= v1.4 · INICIO → MIS BORRADORES ======================= */
+  const RUTA_TIPO = { bitacora: r => '#/bitacora/' + r.fecha, requisicion: r => '#/requisiciones/' + r.id, factura: r => '#/facturas/' + r.id, caja: r => '#/caja/' + r.id, adicional: r => '#/adicionales/' + r.id,
+    nopago: r => '#/adicionales/nopago/' + r.id, balance: r => '#/adicionales/balance/' + r.id, traslado: r => '#/inventario/traslado/' + r.id, sst: r => '#/sst/' + r.subtipo + '/' + r.id, acta: r => '#/actas/' + r.id };
+  const NOMBRE_TIPO = { bitacora: 'Bitácora', requisicion: 'Requisición', factura: 'Factura', caja: 'Caja menor', adicional: 'Adicional', nopago: 'NO PAGO', balance: 'Balance', traslado: 'Traslado', sst: 'SST', acta: 'Acta' };
+  const inicioPrev = J.PANTALLAS.inicio;
+  J.PANTALLAS.inicio = async (m, a, b) => {
+    await inicioPrev(m, a, b);
+    if (J.vistaComo) return;
+    const locales = J.borradoresLocales();
+    let serv = []; try { serv = (await J.api('borradores.mios', {}, { silencio: true })).borradores; } catch (e) { }
+    if (!locales.length && !serv.length) return;
+    const card = el('div', { class: 'card' }, el('h2', {}, 'Mis borradores (' + (locales.length + serv.length) + ')'),
+      el('p', { class: 'ayuda' }, 'Nada de lo que escribe se pierde. "Sin guardar en el servidor" = quedó solo en este equipo (por ejemplo, se cerró la app antes de pulsar Guardar): ábralo y pulse "Recuperar borrador". "Guardado como borrador" = ya está en el servidor pero falta terminarlo y firmarlo. Dentro de cada uno puede seguir editándolo o eliminarlo.'));
+    const t = el('table', { class: 'tdatos' }, el('tr', {}, el('th', {}, 'Formulario'), el('th', {}, 'Estado'), el('th', {}, 'Última edición'), el('th', {}, '')));
+    locales.forEach(x => { const f = new Date(x.fecha);
+      t.append(el('tr', {}, el('td', {}, x.titulo), el('td', {}, el('span', { class: 'chip warn' }, 'Sin guardar en el servidor (solo en este equipo)')), el('td', {}, f.toLocaleDateString('es-CO') + ' ' + f.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })),
+        el('td', {}, el('a', { class: 'btn mini', href: x.ruta || '#/inicio' }, 'Abrir'), ' ', el('button', { class: 'btn mini sec', onclick: async () => { if (!(await J.confirmar('¿Descartar este borrador sin guardar? Lo escrito en este equipo se pierde.'))) return; J.descartarBorradorLocal(x.clave); J.ir('#/inicio'); } }, 'Descartar')))); });
+    serv.forEach(x => t.append(el('tr', {}, el('td', {}, (NOMBRE_TIPO[x.tipo] || x.tipo) + ' ' + (x.consecutivo || '') + (x.descripcion ? ' · ' + String(x.descripcion).slice(0, 60) : '')), el('td', {}, el('span', { class: 'chip' }, 'Guardado como borrador')),
+      el('td', {}, String(x.modificado || '').replace('T', ' ').slice(0, 16)), el('td', {}, RUTA_TIPO[x.tipo] ? el('a', { class: 'btn mini', href: RUTA_TIPO[x.tipo](x) }, 'Abrir') : ''))));
+    card.append(el('div', { class: 'scroll' }, t));
+    const t1 = m.querySelector('.titulo'); if (t1 && t1.nextSibling) m.insertBefore(card, t1.nextSibling); else m.append(card);
   };
   const adicPrev = J.PANTALLAS.adicionales;
   J.PANTALLAS.adicionales = async (m, id, b) => {

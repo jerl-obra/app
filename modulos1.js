@@ -189,11 +189,14 @@
     if (!reg && !ro) await J.cargarPersonalBitacora(valores, fecha);
     m.append(J.titulo('Bitácora del ' + fechaCO(fecha), reg ? J.chipEstado(reg.estado) : el('span', { class: 'chip' }, 'Nueva'), el('a', { class: 'btn sec', href: '#/bitacora' }, 'Volver')));
     if (fecha < J.hoy() && !reg) m.append(el('div', { class: 'card aviso-in' }, 'Está creando la bitácora de un día anterior. Quedará registrado en la auditoría.'));
+    const bk = J.borrador({ tipo: 'bitacora-' + fecha, id: reg && reg.id, titulo: 'Bitácora del ' + fechaCO(fecha) });
+    const zonaB = el('div', {}); m.append(zonaB);
     const caja = el('div', { class: 'card form' });
     const ctx = J.ctxFormulario({ fecha, soloLectura: ro, firmasImg: reg ? reg.imagenesFirma : {}, especiales: window.INTERNOS.especiales });
-    let f = window.FORM.render(caja, esq, valores, ctx);
+    let f = window.FORM.render(caja, esq, bk.inicial(valores), ctx);
     J.refrescarFormulario = () => { f = window.FORM.render(caja, esq, f.leer(), ctx); };
     m.append(caja);
+    if (!ro) bk.vigilar(() => f.leer(), caja, zonaB);
     if (reg) m.append(J.panelFotos({ registroId: reg.id, modulo: 'bitacora', titulo: 'Fotos del día', obligatorio: true, soloLectura: reg.estado === 'Anulado' || !J.puede('bitacora', 'R'), tipos: J.st.config.tiposEvidencia, conFrente: true, conItem: true,
       comentario: 'Bitácora ' + fechaCO(fecha), ayuda: 'Avance de obra, antes/durante/después, lluvias, novedades: elija el tipo y tome la foto. Salen en el anexo fotográfico del PDF (6 por página).' }));
     else if (!ro) m.append(el('div', { class: 'card aviso-in' }, 'Para tomar las fotos del día, primero pulse "Guardar borrador".'));
@@ -201,10 +204,10 @@
       const datos = f.leer();
       try {
         const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'bitacora', fecha, datos } }, { cola: !reg, desc: 'Bitácora ' + fecha, texto: 'Guardando…' });
-        if (r.encolado) return; reg = r.registro; J.aviso('Bitácora guardada', 'verde'); J.ir('#/bitacora/' + fecha);
+        bk.limpiar(); if (r.encolado) return; reg = r.registro; J.aviso('Bitácora guardada', 'verde'); J.ir('#/bitacora/' + fecha);
       } catch (e) { J.aviso(e.message, 'rojo'); }
     };
-    if (!ro) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: guardar }, 'Guardar borrador')));
+    if (!ro) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: guardar }, 'Guardar borrador'), J.botonEliminarBorrador(reg, '#/bitacora')));
     if (reg) {
       m.append(J.panelFlujo(reg, flujo, () => J.ir('#/bitacora/' + fecha), async (p) => {
         if (p.clave === 'elaboro' && !ro) { await guardar(); }

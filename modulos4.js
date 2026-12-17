@@ -229,7 +229,8 @@
   async function noPagoVer(m, id) {
     let reg = null, flujo = null;
     if (id !== 'nuevo') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
-    const d = reg ? reg.datos : { fecha: J.hoy(), frente: '', item: '', descripcion: '', motivo: '', motivoDetalle: '', sustento: '', lineas: [{ descripcion: '', und: '', cantidad: '', vu: '' }], conAIU: false };
+    const bk = J.borrador({ tipo: 'nopago', id: reg && reg.id, titulo: reg ? 'NO PAGO ' + reg.consecutivo : 'Nuevo adicional NO PAGO' });
+    const d = bk.inicial(reg ? reg.datos : { fecha: J.hoy(), frente: '', item: '', descripcion: '', motivo: '', motivoDetalle: '', sustento: '', lineas: [{ descripcion: '', und: '', cantidad: '', vu: '' }], conAIU: false });
     const ro = J.soloLectura(reg, 'adicionales');
     m.append(J.titulo(reg ? 'NO PAGO ' + reg.consecutivo : 'Nuevo adicional NO PAGO', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/adicionales/nopago' }, 'Volver')));
     const f = el('div', { class: 'card form' }), tot = el('p', {});
@@ -251,12 +252,14 @@
       f.append(el('label', { class: 'chkl' }, el('input', { type: 'checkbox', checked: !!d.conAIU, disabled: ro, onchange: e => { d.conAIU = e.target.checked; recalc(); } }), ' Sumar AIU e IVA del contrato'), tot);
       recalc();
     };
+    const zonaB = el('div', {}); m.append(zonaB);
     pintar(); m.append(f);
+    if (!ro) bk.vigilar(() => d, f, zonaB);
     if (!ro) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => {
-      d.lineas = d.lineas.filter(l => l.descripcion);
-      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'nopago', fecha: d.fecha || J.hoy(), datos: d } }, { texto: 'Guardando…' }); J.aviso(reg ? 'Guardado.' : 'Guardado. Ahora tome las fotos y firme.', 'verde'); J.ir('#/adicionales/nopago/' + r.registro.id); }
+      const datos = Object.assign({}, d, { lineas: d.lineas.filter(l => l.descripcion) });
+      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'nopago', fecha: d.fecha || J.hoy(), datos } }, { texto: 'Guardando…' }); bk.limpiar(); J.aviso(reg ? 'Guardado.' : 'Guardado. Ahora tome las fotos y firme.', 'verde'); J.ir('#/adicionales/nopago/' + r.registro.id); }
       catch (e) { J.aviso(e.message, 'rojo'); }
-    } }, reg ? 'Guardar cambios' : 'Guardar y continuar con las fotos')));
+    } }, reg ? 'Guardar cambios' : 'Guardar y continuar con las fotos'), J.botonEliminarBorrador(reg, '#/adicionales/nopago')));
     if (!reg) return;
     m.append(J.panelFotos({ registroId: reg.id, modulo: 'adicionales', titulo: 'Fotos del trabajo', obligatorio: true, soloLectura: reg.estado === 'Anulado', tipo: 'Adicionales', conFrente: true, frente: d.frente, comentario: 'NO PAGO ' + reg.consecutivo, ayuda: 'Fotos antes, durante y después del trabajo que asume JERL.' }));
     m.append(J.panelFlujo(reg, flujo, () => J.ir('#/adicionales/nopago/' + id), async p => p.clave === 'elaboro' ? ((await J.exigirFoto(reg.id)) ? null : false) : null));

@@ -11,6 +11,63 @@
   J.money = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-CO');
   J.num = (n, d = 2) => (Number(n) || 0).toLocaleString('es-CO', { maximumFractionDigits: d });
   J.pct = n => (Math.round((Number(n) || 0) * 1000) / 10).toLocaleString('es-CO') + ' %';
+  /* ---------- v1.4 · Borradores automáticos en este equipo ----------
+   * Mientras alguien llena un formulario, lo escrito se guarda solo en el equipo cada pocos segundos. Si la app se cierra, se va la señal
+   * o se sale sin guardar, al volver a abrir el formulario aparece "Recuperar borrador". También se ven en Inicio → Mis borradores.
+   * Se borra solo cuando el formulario se guarda bien en el servidor o cuando la persona decide descartarlo. */
+  const PREF_B = 'jerl_borr|';
+  const lsLeer = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const lsBorrar = k => { try { localStorage.removeItem(k); } catch (e) { } };
+  const prefB = () => PREF_B + ((J.st && J.st.config && J.st.config.proyecto && J.st.config.proyecto.id) || '') + '|' + ((J.st && J.st.yo && J.st.yo.usuario) || '') + '|';
+  J._restaurar = {};
+  J.borradoresLocales = () => { const p = prefB(), out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(p)) { const v = lsLeer(k); if (v) out.push(Object.assign({ clave: k }, v)); } } } catch (e) { } return out.sort((a, b) => a.fecha < b.fecha ? 1 : -1); };
+  J.descartarBorradorLocal = lsBorrar;
+  J.borrador = (o) => {
+    const k = prefB() + o.tipo + '|' + (o.id || 'nuevo'), tomado = J._restaurar[k];
+    if (tomado) delete J._restaurar[k];
+    let pausa = true, ultimo = null, timer = null;
+    const api = {
+      clave: k,
+      inicial: (def) => tomado ? tomado : def,
+      vigilar(leer, cont, zona) {
+        zona = zona || cont;
+        if (!cont) return api;
+        try { ultimo = JSON.stringify(leer()); } catch (e) { ultimo = null; }
+        const prev = lsLeer(k);
+        pausa = false;
+        const guardarYa = () => {
+          if (pausa || !cont.isConnected) return; let s; try { s = JSON.stringify(leer()); } catch (e) { return; }
+          if (s === ultimo) return; ultimo = s;
+          try { localStorage.setItem(k, JSON.stringify({ fecha: new Date().toISOString(), titulo: o.titulo || o.tipo, ruta: location.hash, tipo: o.tipo, datos: JSON.parse(s) })); } catch (e) { }
+        };
+        if (tomado) zona.prepend(el('div', { class: 'card aviso-ok' }, 'Se recuperó el borrador guardado en este equipo. Revise y pulse Guardar para que quede en el servidor.'));
+        else if (prev && JSON.stringify(prev.datos) !== ultimo) {
+          pausa = true;
+          const f = new Date(prev.fecha), cuando = f.toLocaleDateString('es-CO') + ' ' + f.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+          const banda = el('div', { class: 'card aviso-in' }, el('b', {}, 'Hay un borrador sin guardar de este formulario'), ' (lo que se escribió en este equipo el ' + cuando + ' y no alcanzó a guardarse). ',
+            el('button', { class: 'btn mini', onclick: () => { J._restaurar[k] = prev.datos; J.ir(location.hash); } }, 'Recuperar borrador'), ' ',
+            el('button', { class: 'btn mini sec', onclick: async () => { if (!(await J.confirmar('¿Descartar el borrador sin guardar? Lo que tenía escrito en este equipo se pierde.'))) return; lsBorrar(k); banda.remove(); pausa = false; } }, 'Descartar borrador'));
+          zona.prepend(banda);
+        }
+        const pronto = () => setTimeout(guardarYa, 50);
+        cont.addEventListener('input', guardarYa, true); cont.addEventListener('change', guardarYa, true); cont.addEventListener('click', pronto, true);
+        timer = setInterval(() => { if (!cont.isConnected) { clearInterval(timer); return; } guardarYa(); }, 2500);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarYa(); });
+        return api;
+      },
+      limpiar() { pausa = true; if (timer) clearInterval(timer); lsBorrar(k); }
+    };
+    return api;
+  };
+  /** Botón "Eliminar borrador": solo para registros en Borrador, sin firmas, de quien lo creó o del administrador. No se borra: queda marcado y en la auditoría. */
+  J.botonEliminarBorrador = (reg, volver) => {
+    if (!reg || reg.estado !== 'Borrador' || Object.keys(reg.firmas || {}).length || J.vistaComo) return '';
+    if (reg.creadoPor !== J.st.yo.usuario && J.st.yo.rol !== 'Administrador') return '';
+    return el('button', { class: 'btn sec rojo', onclick: async () => {
+      if (!(await J.confirmar('¿Eliminar este borrador? Dejará de aparecer en las listas. No se borra del todo: queda en la auditoría como "Borrador eliminado".'))) return;
+      try { await J.api('registros.eliminarBorrador', { id: reg.id }, { texto: 'Eliminando el borrador…' }); J.aviso('Borrador eliminado.', 'verde'); J.ir(volver); } catch (e) { J.aviso(e.message, 'rojo'); }
+    } }, 'Eliminar borrador');
+  };
   /** ¿El ítem pertenece al frente? Un frente sin lista de ítems abarca todos los ítems del presupuesto. */
   J.itemEnFrente = (item, frente) => { if (!frente) return true; const f = ((J.st && J.st.config.frentes) || []).find(x => x.nombre === frente); return !f || !(f.items || []).length || f.items.includes(item); };
   J.puede = (modulo, nivel) => { const N = { B: 0, V: 1, R: 2, A: 3 }; return J.st && N[(J.st.permisos || {})[modulo] || 'B'] >= N[nivel]; };
@@ -81,11 +138,26 @@
   };
 
   /* ---------- ventana modal ---------- */
+  /**
+   * Ventana modal. Un botón con valor fijo (Cancelar = false, Cerrar = null) SIEMPRE cierra la ventana.
+   * Solo un botón con función que devuelve false la deja abierta (por ejemplo, cuando falta un dato). Mientras la función trabaja
+   * los botones se bloquean; si falla, la ventana sigue abierta y los botones se desbloquean. Esc o la × cierran como "Cancelar".
+   */
   J.modal = (titulo, contenido, botones) => new Promise(res => {
-    const fondo = el('div', { class: 'modal-fondo' }), caja = el('div', { class: 'modal' }, el('h2', {}, titulo), contenido);
-    const pie = el('div', { class: 'modal-pie' });
-    (botones || [{ t: 'Cerrar', v: null }]).forEach(b => pie.append(el('button', { class: 'btn ' + (b.c || ''), onclick: async () => { const v = typeof b.v === 'function' ? await b.v() : b.v; if (v === false) return; fondo.remove(); res(v); } }, b.t)));
-    caja.append(pie); fondo.append(caja); document.body.append(fondo);
+    const fondo = el('div', { class: 'modal-fondo' }), pie = el('div', { class: 'modal-pie' });
+    let cerrado = false;
+    const cerrar = v => { if (cerrado) return; cerrado = true; document.removeEventListener('keydown', tecla); fondo.remove(); res(v); };
+    const tecla = e => { if (e.key === 'Escape' && fondo === [...document.querySelectorAll('.modal-fondo')].pop()) cerrar(false); };
+    const caja = el('div', { class: 'modal' }, el('button', { class: 'modal-x', title: 'Cerrar', onclick: () => cerrar(false) }, '×'), el('h2', {}, titulo), contenido);
+    const lista = botones || [{ t: 'Cerrar', v: null }];
+    lista.forEach(b => pie.append(el('button', { class: 'btn ' + (b.c || ''), onclick: async () => {
+      if (typeof b.v !== 'function') return cerrar(b.v);
+      const bs = [...pie.querySelectorAll('button')]; bs.forEach(x => x.disabled = true);
+      let v; try { v = await b.v(); } catch (e) { J.cargando(false); J.aviso(e.message || String(e), 'rojo'); v = false; }
+      bs.forEach(x => x.disabled = false);
+      if (v === false) return; cerrar(v);
+    } }, b.t)));
+    caja.append(pie); fondo.append(caja); document.body.append(fondo); document.addEventListener('keydown', tecla);
   });
   J.confirmar = (txt) => J.modal('Confirmar', el('p', {}, txt), [{ t: 'Cancelar', v: false, c: 'sec' }, { t: 'Sí, continuar', v: true }]);
   J.preguntar = async (titulo, etiqueta, ayuda) => { const i = el('textarea', { rows: 3 }); const r = await J.modal(titulo, el('div', { class: 'campo' }, el('label', {}, etiqueta), i, el('div', { class: 'ayuda' }, ayuda || '')), [{ t: 'Cancelar', v: null, c: 'sec' }, { t: 'Aceptar', v: () => i.value.trim() || false }]); return r; };

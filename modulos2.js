@@ -179,7 +179,8 @@
   async function verAdicional(m, id) {
     let reg = null, flujo = null;
     if (id !== 'nuevo') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
-    const d = reg ? reg.datos : { clase: 'AD', apu: { equipo: [], materiales: [], transporte: [], mano: [] } };
+    const bk = J.borrador({ tipo: 'adicional', id: reg && reg.id, titulo: reg ? reg.consecutivo : 'Nuevo adicional / no previsto' });
+    const d = bk.inicial(reg ? reg.datos : { clase: 'AD', apu: { equipo: [], materiales: [], transporte: [], mano: [] } });
     d.apu = d.apu || { equipo: [], materiales: [], transporte: [], mano: [] };
     const ro = reg && (Object.keys(reg.firmas || {}).length > 1 || ['Aprobado', 'Cobrado', 'Rechazado'].includes(reg.estado));
     m.append(J.titulo(reg ? reg.consecutivo + ' · ' + (d.clase === 'NP' ? 'No previsto' : 'Adicional') : 'Nuevo adicional / no previsto', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/adicionales' }, 'Volver')));
@@ -194,11 +195,13 @@
       f.append(J.campo('Sustento técnico', el('textarea', { rows: 4, oninput: e => d.sustento = e.target.value }, d.sustento || ''), 'Por qué se necesita: causa, ubicación, referencia a bitácora, fotos y mediciones.'));
       if (d.clase === 'NP') f.append(apu(d));
     };
+    const zonaB = el('div', {}); m.append(zonaB);
     pintar(); m.append(f);
+    if (!ro && J.puede('adicionales', 'R')) bk.vigilar(() => d, f, zonaB);
     if (!ro && J.puede('adicionales', 'R')) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => {
       if (!d.descripcion || !(Number(d.cantidad) > 0)) return J.aviso('Escriba la descripción y la cantidad', 'naranja');
-      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'adicional', subtipo: d.clase, fecha: reg ? reg.fecha : J.hoy(), datos: d } }); J.aviso('Guardado', 'verde'); J.ir('#/adicionales/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
-    } }, 'Guardar')));
+      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'adicional', subtipo: d.clase, fecha: reg ? reg.fecha : J.hoy(), datos: d } }); bk.limpiar(); J.aviso('Guardado', 'verde'); J.ir('#/adicionales/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
+    } }, 'Guardar'), J.botonEliminarBorrador(reg, '#/adicionales')));
     if (reg) {
       m.append(J.panelFotos({ registroId: reg.id, modulo: 'adicionales', titulo: 'Fotos del sustento', obligatorio: false, soloLectura: reg.estado === 'Anulado', tipo: 'Adicionales', conFrente: true, conItem: true, comentario: reg.consecutivo, ayuda: 'Fotos que demuestran la mayor cantidad o la actividad no prevista.' }));
       m.append(J.panelFlujo(reg, flujo, () => J.ir('#/adicionales/' + id), async p => { if (p.clave === 'sustento' && !d.sustento) { J.aviso('Escriba el sustento técnico y guarde antes de firmar.', 'naranja'); return false; } return d; }));
@@ -258,21 +261,26 @@
     const r = await J.api('registros.listar', { tipo: 'requisicion' });
     m.append(J.titulo('Requisiciones (orden de pedido a Compras)', J.puede('requisiciones', 'R') ? el('a', { class: 'btn', href: '#/requisiciones/nueva' }, '+ Nueva requisición') : ''));
     m.append(el('p', { class: 'ayuda' }, 'Flujo: quien solicita la llena y firma → la Ing. Residente aprueba (puede ajustar cantidades) → Compras gestiona (proveedor, factura y cantidad facturada) → se firma el recibido en obra (cantidad recibida). Lo recibido entra solo al inventario.'));
-    m.append(J.tabla([{ t: 'No.', k: 'consecutivo' }, { t: 'Fecha', f: x => fechaCO(x.fecha) }, { t: 'Solicitó', f: x => ((x.firmas || {}).solicito || {}).nombre || x.creadoPor }, { t: 'Líneas', f: x => (x.datos.lineas || []).length, c: 'num' },
+    m.append(J.tabla([{ t: 'No.', k: 'consecutivo' }, { t: 'Fecha de la requisición', f: x => fechaCO(x.fecha) }, { t: 'Ingresada', f: x => String(x.creado || '').replace('T', ' ').slice(0, 16) }, { t: 'Solicitó', f: x => ((x.firmas || {}).solicito || {}).nombre || x.creadoPor }, { t: 'Líneas', f: x => (x.datos.lineas || []).length, c: 'num' },
       { t: 'Estado', f: x => J.chipEstado(x.estado) }], r.registros, { click: x => J.ir('#/requisiciones/' + x.id) }));
   };
   async function verRequisicion(m, id) {
     let reg = null, flujo = null;
     if (id !== 'nueva') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
-    const d = reg ? reg.datos : { lineas: [], observaciones: '' };
+    const bk = J.borrador({ tipo: 'requisicion', id: reg && reg.id, titulo: reg ? 'Requisición No. ' + reg.consecutivo : 'Nueva requisición' });
+    const d = bk.inicial(reg ? reg.datos : { fechaRequisicion: J.hoy(), lineas: [], observaciones: '' });
+    if (!d.fechaRequisicion) d.fechaRequisicion = reg ? reg.fecha : J.hoy();
     const fi = reg ? reg.firmas || {} : {}, editable = !reg || (!Object.keys(fi).length && J.puede('requisiciones', 'R')) || !!(reg.bloqueado && reg.puedeEditar);
     const paso = !reg ? null : !fi.solicito ? 'solicito' : !fi.aprobo ? 'aprobo' : !fi.compras ? 'compras' : !fi.recibido ? 'recibido' : null;
     m.append(J.titulo(reg ? 'Requisición No. ' + reg.consecutivo : 'Nueva requisición', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/requisiciones' }, 'Volver')));
+    const zonaB = el('div', {}); m.append(zonaB);
     const caja = el('div', { class: 'card form' });
     const col = (k, lab, ay) => ({ k, lab, ay });
     const extra = paso === 'aprobo' ? col('aprobada', 'Cant. aprobada', 'La define la Ing. Residente; vacío = se aprueba lo solicitado.') : paso === 'compras' ? col('facturada', 'Cant. facturada', 'Según la factura del proveedor.') : paso === 'recibido' ? col('recibida', 'Cant. recibida en obra', 'Lo que realmente llegó, contado en obra.') : null;
     const pintar = () => {
       caja.innerHTML = '';
+      caja.append(el('div', { class: 'fila-in' }, J.campo('Fecha de la requisición', J.inp('date', d.fechaRequisicion, v => d.fechaRequisicion = v, { disabled: !editable, max: J.hoy() }),
+        'Fecha en que se hizo o se pidió la requisición. Puede ser anterior a hoy. La fecha y hora en que se ingresó a la app quedan guardadas aparte' + (reg ? ' (' + String(reg.creado || '').replace('T', ' ').slice(0, 16) + ' por ' + reg.creadoPor + ').' : '.'))));
       caja.append(el('p', { class: 'ayuda' }, 'Áreas: Área técnica = materiales y elementos de obra · Equipos = herramientas y equipos · Área SST = seguridad y EPP · Área administrativa = papelería y oficina.'));
       AREAS.forEach(a => {
         const ls = d.lineas.filter(l => l.area === a);
@@ -290,10 +298,14 @@
       if (paso === 'compras') caja.append(el('div', { class: 'fila-in' }, J.campo('Proveedor', J.inp('text', d.proveedor, v => d.proveedor = v), 'La base de proveedores se agregará más adelante.'), J.campo('Factura No.', J.inp('text', d.factura, v => d.factura = v)), J.campo('Fecha factura', J.inp('date', d.fechaFactura, v => d.fechaFactura = v))));
     };
     pintar(); m.append(caja);
+    if (editable) bk.vigilar(() => d, caja, zonaB);
     if (editable && J.puede('requisiciones', 'R')) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => {
-      d.lineas = d.lineas.filter(l => l.descripcion); if (!d.lineas.length) return J.aviso('Agregue al menos una línea', 'naranja');
-      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'requisicion', fecha: reg ? reg.fecha : J.hoy(), datos: d } }, { cola: !reg, desc: 'Requisición' }); if (r.encolado) return J.ir('#/requisiciones'); J.aviso('Guardada. Ahora fírmela para enviarla a aprobación.', 'verde'); J.ir('#/requisiciones/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
-    } }, 'Guardar')));
+      if (!d.lineas.some(l => l.descripcion)) return J.aviso('Agregue al menos una línea con descripción', 'naranja');
+      if (!d.fechaRequisicion) return J.aviso('Escriba la fecha de la requisición', 'naranja');
+      if (d.fechaRequisicion > J.hoy()) return J.aviso('La fecha de la requisición no puede ser posterior a hoy', 'naranja');
+      const datos = Object.assign({}, d, { lineas: d.lineas.filter(l => l.descripcion) });
+      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'requisicion', fecha: d.fechaRequisicion, datos } }, { cola: !reg, desc: 'Requisición' }); bk.limpiar(); if (r.encolado) return J.ir('#/requisiciones'); J.aviso('Guardada. Ahora fírmela para enviarla a aprobación.', 'verde'); J.ir('#/requisiciones/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
+    } }, 'Guardar'), J.botonEliminarBorrador(reg, '#/requisiciones')));
     if (reg) {
       m.append(J.panelFotos({ registroId: reg.id, modulo: 'requisiciones', titulo: 'Fotos de lo recibido en obra', obligatorio: paso === 'recibido' || !!fi.recibido, soloLectura: reg.estado === 'Anulado', tipo: 'Requisiciones y entregas', comentario: 'Requisición No. ' + reg.consecutivo,
         ayuda: 'Al llegar el pedido, tome foto de lo que llegó (y de la remisión si la hay). Es obligatoria para firmar "Recibido en obra".' }));
@@ -338,7 +350,8 @@
     let reg = null, flujo = null;
     if (id && id !== 'nuevo') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
     const inv = (await J.api('inventario.listar', {}, { silencio: true })).inventario;
-    const d = reg ? reg.datos : { tipoMov: 'Traslado entre obras', origen: '', destino: J.st.config.proyecto.nombre, lineas: [] }, ed = !reg || !J.soloLectura(reg, 'inventario');
+    const bk = J.borrador({ tipo: 'traslado', id: reg && reg.id, titulo: reg ? 'Traslado / baja ' + reg.consecutivo : 'Nuevo traslado o baja' });
+    const d = bk.inicial(reg ? reg.datos : { tipoMov: 'Traslado entre obras', origen: '', destino: J.st.config.proyecto.nombre, lineas: [] }), ed = !reg || !J.soloLectura(reg, 'inventario');
     m.append(J.titulo(reg ? 'Traslado / baja ' + reg.consecutivo : 'Nuevo traslado o baja', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/inventario' }, 'Volver')));
     const caja = el('div', { class: 'card form' });
     const pintar = () => {
@@ -355,11 +368,13 @@
       if (ed) caja.append(el('button', { class: 'btn sec mini', onclick: () => { d.lineas.push({ und: 'Und' }); pintar(); } }, '+ Agregar elemento'));
       caja.append(J.campo('Observaciones', el('textarea', { rows: 2, oninput: e => d.observaciones = e.target.value }, d.observaciones || ''), 'Las fotos de lo que sale (y del daño, en las bajas) se toman abajo, en "Fotos del traslado".'));
     };
+    const zonaB = el('div', {}); m.append(zonaB);
     pintar(); m.append(caja);
+    if (ed && J.puede('inventario', 'R')) bk.vigilar(() => d, caja, zonaB);
     if (ed && J.puede('inventario', 'R')) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => {
       if (!d.lineas.length) return J.aviso('Agregue al menos un elemento', 'naranja');
-      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'traslado', fecha: reg ? reg.fecha : J.hoy(), datos: d } }); J.ir('#/inventario/traslado/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
-    } }, 'Guardar')));
+      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'traslado', fecha: reg ? reg.fecha : J.hoy(), datos: d } }); bk.limpiar(); J.ir('#/inventario/traslado/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
+    } }, 'Guardar'), J.botonEliminarBorrador(reg, '#/inventario')));
     if (reg) {
       m.append(J.panelFotos({ registroId: reg.id, modulo: 'inventario', titulo: 'Fotos del traslado o baja', obligatorio: true, soloLectura: reg.estado === 'Anulado', tipo: 'Requisiciones y entregas', comentario: reg.consecutivo + ' · ' + d.tipoMov, ayuda: 'Foto de los elementos al salir (y del daño en las bajas). Obligatoria para firmar "Entrega".' }));
       m.append(J.panelFlujo(reg, flujo, () => J.ir('#/inventario/traslado/' + id), async (p) => { if (p.clave === 'entrega' && !(await J.exigirFoto(reg.id))) return false; return d; }));
@@ -466,18 +481,22 @@
     m.append(el('p', { class: 'ayuda' }, esq.codigo + ' · Versión ' + esq.version + (reg ? ' · No. ' + reg.consecutivo : '') + ' · Periodicidad: ' + esq.periodicidad + ' · Todos los campos traen su explicación debajo.'));
     if (formato === 'permiso_alturas' && !ro) m.append(el('div', { class: 'card aviso-in' }, 'Permiso semanal: ábralo cada día que haya trabajo en alturas, diligencie la columna del día en la lista de chequeo y la fila del día en el registro de autorización, y guarde. Ciérrelo con su firma al final de la semana.'));
     if (!reg) m.append(el('div', { class: 'card fila-in' }, J.campo('Fecha del registro', J.inp('date', fecha, v => fecha = v))));
+    const bk = J.borrador({ tipo: 'sst-' + formato, id: reg && reg.id, titulo: esq.titulo + (reg ? ' ' + reg.consecutivo : ' (nuevo)') });
+    const zonaB = el('div', {}); m.append(zonaB);
     const caja = el('div', { class: 'card form' });
-    const f = window.FORM.render(caja, esq, reg ? reg.datos : {}, J.ctxFormulario({ fecha, soloLectura: ro, firmasImg: reg ? reg.imagenesFirma : {}, consecutivo: reg ? reg.consecutivo : '' }));
+    const f = window.FORM.render(caja, esq, bk.inicial(reg ? reg.datos : {}), J.ctxFormulario({ fecha, soloLectura: ro, firmasImg: reg ? reg.imagenesFirma : {}, consecutivo: reg ? reg.consecutivo : '' }));
     m.append(caja);
+    if (!ro) bk.vigilar(() => f.leer(), caja, zonaB);
     const guardar = async (silencioso) => {
       const datos = f.leer(); datos._trab = trabajadoresDe(esq, datos);
       const subio = await J.subirFirmasPendientes(datos, 'sst');
       const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'sst', subtipo: formato, fecha, datos } }, { cola: !reg, desc: esq.titulo, texto: 'Guardando…' });
+      bk.limpiar();
       if (r.encolado) { if (!subio) J.aviso('Las firmas dentro del formato se subirán cuando haya señal.', 'naranja'); J.ir('#/sst/' + formato); return null; }
       if (!silencioso) J.aviso(reg ? 'Guardado.' : 'Guardado. Ahora tome la evidencia fotográfica y cierre con su firma.', 'verde');
       return r.registro;
     };
-    if (!ro) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => { try { const r = await guardar(); if (r && !reg) J.ir('#/sst/' + formato + '/' + r.id); } catch (e) { J.aviso(e.message, 'rojo'); } } }, reg ? 'Guardar cambios' : 'Guardar y continuar con la evidencia')));
+    if (!ro) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => { try { const r = await guardar(); if (r && !reg) J.ir('#/sst/' + formato + '/' + r.id); } catch (e) { J.aviso(e.message, 'rojo'); } } }, reg ? 'Guardar cambios' : 'Guardar y continuar con la evidencia'), J.botonEliminarBorrador(reg, '#/sst/' + formato)));
     if (reg) {
       const ev = el('div', { class: 'card' }); m.append(ev);
       let fotos = await evidencias(ev, reg, esq, ro);
