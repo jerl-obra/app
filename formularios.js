@@ -75,7 +75,7 @@
         }
         case 'equipo': return el('input', { list: 'dl-equipos', value: val || '', disabled: soloLectura, placeholder: equipos.length ? 'Elija el equipo del inventario o escríbalo' : 'Nombre del equipo', onchange: e => set(e.target.value) });
         case 'trab': return el('input', { list: 'dl-trab', value: val || '', disabled: soloLectura, placeholder: 'Nombre del trabajador', onchange: e => set(e.target.value) });
-        case 'item': return el('select', { disabled: soloLectura, onchange: e => set(e.target.value) }, el('option', { value: '' }, '—'), (ctx.items || []).map(i => el('option', { value: i.item, selected: val === i.item }, i.item + ' ' + i.descripcion)));
+        case 'item': return el('select', { disabled: soloLectura, onchange: e => set(e.target.value) }, el('option', { value: '' }, '—'), (ctx.items || []).map(i => el('option', { value: i.item, selected: val === i.item }, window.JERL.nomItem(i))));
         case 'frente': return el('select', { disabled: soloLectura, onchange: e => set(e.target.value) }, el('option', { value: '' }, '—'), (ctx.frentes || []).map(f => el('option', { value: f.nombre, selected: val === f.nombre }, f.nombre)), el('option', { value: 'Otro', selected: val === 'Otro' }, 'Otro'));
         case 'firma': {
           const caja = el('div', { class: 'firma-caja' });

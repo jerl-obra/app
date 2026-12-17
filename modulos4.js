@@ -57,9 +57,9 @@
         el('p', { class: 'ayuda' }, (op.ayuda ? op.ayuda + ' ' : '') + 'Las fotos se toman aquí y quedan guardadas en este mismo documento: salen en su anexo fotográfico y en Drive, en la carpeta de ' + (DEP_MOD[op.modulo] || 'Técnica') + '. Llevan marca de agua (logo, obra, fecha y hora, GPS y quién la tomó).' + (op.obligatorio ? ' Sin al menos una foto, la app no deja firmar.' : '')));
       if (op.obligatorio && !fotos.length) caja.append(el('p', { class: 'chip bad' }, 'Falta la foto de evidencia'));
       if (!op.soloLectura && J.puede(op.modulo, 'R')) {
-        const itemsDe = () => J.st.items.filter(i => J.itemEnFrente(i.item, meta.frente));
+        const itemsDe = () => J.st.items;   // v1.5: todos los ítems del presupuesto
         const selItem = el('select', { onchange: e => meta.item = e.target.value });
-        const pintarItems = () => { selItem.innerHTML = ''; selItem.append(el('option', { value: '' }, 'Sin ítem')); itemsDe().forEach(i => selItem.append(el('option', { value: i.item, selected: meta.item === i.item }, i.item + ' ' + i.descripcion))); };
+        const pintarItems = () => { selItem.innerHTML = ''; selItem.append(el('option', { value: '' }, 'Sin ítem')); itemsDe().forEach(i => selItem.append(el('option', { value: i.item, selected: meta.item === i.item }, J.nomItem(i)))); };
         pintarItems();
         const fila = el('div', { class: 'fila-in' });
         if (op.tipos) fila.append(J.campo('Tipo de foto', J.sel(op.tipos, meta.tipo, v => meta.tipo = v), 'Define la subcarpeta en Drive (por ejemplo Avance de obra, Lluvias, Novedades).'));
@@ -134,9 +134,9 @@
   };
 
   /* ======================= DOCUMENTOS: TODO LO DESCARGABLE, POR DEPENDENCIA ======================= */
-  const TIPO_TXT = { bitacora: 'Bitácora diaria', sst: 'Formato SST', requisicion: 'Requisición', traslado: 'Traslado o baja', acta: 'Acta de obra', adicional: 'Adicional / no previsto', nopago: 'Adicional NO PAGO (asume JERL)', factura: 'Factura', caja: 'Caja menor', balance: 'Balance de adiciones (mayores y menores cantidades)' };
+  const TIPO_TXT = { bitacora: 'Bitácora diaria', sst: 'Formato SST', requisicion: 'Requisición', traslado: 'Traslado o baja', acta: 'Acta de obra', adicional: 'Adicional / no previsto', nopago: 'Adicional NO PAGO (asume JERL)', factura: 'Factura', caja: 'Caja menor', balance: 'Balance de adiciones (mayores y menores cantidades)', viaje: 'Vale de control de viajes' };
   const RUTA = r => ({ bitacora: '#/bitacora/' + r.fecha, sst: '#/sst/' + r.subtipo + '/' + r.id, requisicion: '#/requisiciones/' + r.id, traslado: '#/inventario/traslado/' + r.id, acta: '#/actas/' + r.id,
-    adicional: '#/adicionales/' + r.id, nopago: '#/adicionales/nopago/' + r.id, factura: '#/facturas/' + r.id, caja: '#/caja/' + r.id, balance: '#/adicionales/balance/' + r.id })[r.tipo];
+    adicional: '#/adicionales/' + r.id, nopago: '#/adicionales/nopago/' + r.id, factura: '#/facturas/' + r.id, caja: '#/caja/' + r.id, balance: '#/adicionales/balance/' + r.id, viaje: '#/viajes/' + r.id })[r.tipo];
   /** Cómo se descarga cada tipo de registro (los PDF de formulario se arman en la app; los Excel los llena el servidor). */
   const DESCARGA = {
     requisicion: r => J.api('excel.requisicion', { id: r.id }, { texto: 'Llenando la requisición…' }).then(descargarPar),
@@ -148,12 +148,14 @@
     adicional: async r => { const g = await J.api('registros.obtener', { id: r.id, conFirmas: true }, { texto: 'Preparando…' }); return J.DOC_ADICIONAL(g.registro, g.flujo); },
     nopago: r => docNoPago(r.id),
     factura: r => J.api('excel.facturas', { logo: J.logoDataUrl }, { texto: 'Armando el cruce de facturas…' }).then(descargarPar),
-    balance: r => J.api('excel.balance', { id: r.id, logo: J.logoDataUrl }, { texto: 'Llenando el balance…' }).then(descargarPar)
+    balance: r => J.api('excel.balance', { id: r.id, logo: J.logoDataUrl }, { texto: 'Llenando el balance…' }).then(descargarPar),
+    viaje: r => J.api('excel.viaje', { id: r.id, logo: J.logoDataUrl }, { texto: 'Llenando el vale…' }).then(descargarPar)
   };
   J.DESCARGA = DESCARGA;
   const REPORTES = [
     { dep: 'Técnica', mod: 'inicio', t: 'Resumen ejecutivo de la obra (PDF)', f: () => J.descargarResumen && J.descargarResumen() },
     { dep: 'Técnica', mod: 'bitacora', t: 'Registro de control de lluvias (Excel y PDF)', pide: 'mes', f: (a, ms, dia) => J.api('excel.lluvias', { anio: a, mes: ms, fecha: dia }, { texto: 'Llenando lluvias…' }).then(descargarPar) },
+    { dep: 'Técnica', mod: 'viajes', t: 'Relación de viajes del mes (Excel y PDF)', f: () => J.api('excel.viajes', { desde: J.hoy().slice(0, 8) + '01', hasta: J.hoy(), logo: J.logoDataUrl }, { texto: 'Armando la relación de viajes…' }).then(descargarPar) },
     { dep: 'Técnica', mod: 'cronograma', t: 'Cronograma de actividades – programado vs. ejecutado (Excel y PDF)', f: () => J.api('excel.cronograma', { corte: J.hoy(), logo: J.logoDataUrl }, { texto: 'Llenando el cronograma…' }).then(descargarPar) },
     { dep: 'Técnica', mod: 'avance', t: 'Avance de obra con curva S (Excel y PDF)', f: () => J.api('excel.avance', { corte: J.hoy() }, { texto: 'Llenando el avance…' }).then(descargarPar) },
     { dep: 'SST', mod: 'sst', t: 'Control mensual del plan SST (PDF)', pide: 'mes', f: (a, ms) => J.reporteCumplimientoSST(a, ms) },
@@ -239,7 +241,7 @@
       f.innerHTML = '';
       f.append(el('div', { class: 'fila-in' }, J.campo('Fecha', J.inp('date', d.fecha, v => d.fecha = v, { disabled: ro }), 'Cuándo se ejecutó el trabajo.'),
         J.campo('Frente de trabajo', J.sel([''].concat(J.st.config.frentes.map(x => x.nombre)), d.frente, v => d.frente = v), 'Dónde se hizo.'),
-        J.campo('Ítem relacionado (opcional)', J.sel([{ v: '', t: 'Ninguno' }].concat(J.st.items.map(i => ({ v: i.item, t: i.item + ' ' + i.descripcion }))), d.item, v => d.item = v), 'Si el trabajo extra está ligado a un ítem del contrato.')),
+        J.campo('Ítem relacionado (opcional)', J.sel([{ v: '', t: 'Ninguno' }].concat(J.st.items.map(i => ({ v: i.item, t: J.nomItem(i) }))), d.item, v => d.item = v), 'Si el trabajo extra está ligado a un ítem del contrato.')),
         J.campo('Descripción del trabajo', J.inp('text', d.descripcion, v => d.descripcion = v, { disabled: ro }), 'Qué se hizo, en pocas palabras.'),
         J.campo('Motivo por el que JERL lo asume', J.sel([''].concat(MOTIVOS_NP), d.motivo, v => { d.motivo = v; pintar(); }), 'Cortesía = se decidió no cobrarlo · Reproceso = hubo que rehacer algo · Error = de diseño o de cantidades · Garantía = arreglo posterior · Negociación = el cliente no lo reconoce.'),
         d.motivo === 'Otro' || d.motivoDetalle ? J.campo('Detalle del motivo', J.inp('text', d.motivoDetalle, v => d.motivoDetalle = v, { disabled: ro })) : '',
@@ -368,7 +370,7 @@
     }
     return caja;
   };
-  window.FLUJO_MOD = { bitacora: 'bitacora', requisicion: 'requisiciones', traslado: 'inventario', adicional: 'adicionales', nopago: 'adicionales', acta: 'actas', sst: 'sst', factura: 'facturas', caja: 'caja', balance: 'adicionales' };
+  window.FLUJO_MOD = { bitacora: 'bitacora', requisicion: 'requisiciones', traslado: 'inventario', adicional: 'adicionales', nopago: 'adicionales', acta: 'actas', sst: 'sst', factura: 'facturas', caja: 'caja', balance: 'adicionales', viaje: 'viajes' };
 
   /* ======================= ADMINISTRADOR: CORRECCIONES Y VER PERFIL COMO ======================= */
   const P = J.ADMIN_P || {};
@@ -422,6 +424,7 @@
 
   /* ======================= AYUDA EN CADA PANTALLA ======================= */
   const AYUDA = {
+    viajes: '1) "+ Nuevo vale de viaje". 2) Llene vehículo, cargue, descargue y volumen. 3) Guardar vale. 4) Firme "Despachado por"; pida la firma del conductor y de quien recibe en la app. 5) Al confirmar el descargue, firme "Recibido". Para el siguiente viaje del mismo vehículo use "Duplicar". La relación del periodo se descarga arriba en la lista.',
     inicio: 'Arriba está el resumen de toda la obra (igual para todos). Abajo, "Mis alertas y pendientes": lo que le toca a usted hoy. Toque una alerta para ir directo a resolverla.',
     bitacora: '1) Abra la bitácora de hoy. 2) Llene las secciones (cada campo explica sus opciones). En la 5 registre las actividades de cada frente de trabajo (hoy: Taller de concesionario): pasan solas al cronograma. 3) Guardar borrador. 4) Tome las fotos del día en "Fotos del día", aquí mismo (obligatoria al menos una). 5) Firme "Elaboró". Para corregir algo ya firmado use "Pedir corrección".',
     personal: 'Marque a cada trabajador con Asiste, NA, P, I o B. Ajuste horas al final del día y pulse "Guardar y cerrar el día".',

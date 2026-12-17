@@ -188,7 +188,7 @@
     const pintar = () => {
       f.innerHTML = '';
       f.append(J.campo('Tipo', J.sel([{ v: 'AD', t: 'AD · Adicional (mayor cantidad de un ítem del contrato)' }, { v: 'NP', t: 'NP · No previsto (actividad que no está en el presupuesto)' }], d.clase, v => { d.clase = v; pintar(); }), 'AD usa el precio unitario del contrato. NP necesita un análisis de precio unitario (APU) que se pacta.'));
-      if (d.clase === 'AD') f.append(J.campo('Ítem del contrato', J.sel([{ v: '', t: '—' }].concat(J.st.items.map(i => ({ v: i.item, t: i.item + ' ' + i.descripcion }))), d.item, v => { d.item = v; const it = J.st.items.find(i => i.item === v); if (it) { d.descripcion = it.descripcion; d.und = it.und; d.vu = it.vu; } pintar(); })));
+      if (d.clase === 'AD') f.append(J.campo('Ítem del contrato', J.sel([{ v: '', t: '—' }].concat(J.st.items.map(i => ({ v: i.item, t: J.nomItem(i) }))), d.item, v => { d.item = v; const it = J.st.items.find(i => i.item === v); if (it) { d.descripcion = it.descripcion; d.und = it.und; d.vu = it.vu; } pintar(); })));
       f.append(J.campo('Descripción', J.inp('text', d.descripcion, v => d.descripcion = v)), el('div', { class: 'fila-in' }, J.campo('Unidad', J.inp('text', d.und, v => d.und = v)),
         J.campo('Cantidad', J.inp('number', d.cantidad, v => d.cantidad = v, { step: 'any' })), J.campo('Valor unitario', J.inp('number', d.vu, v => d.vu = v, { step: 'any', disabled: d.clase === 'NP' }), d.clase === 'NP' ? 'Sale del APU de abajo.' : 'Precio del contrato.')));
       if (d.detectado) f.append(el('p', { class: 'chip warn' }, d.detectado));
@@ -350,17 +350,30 @@
     let reg = null, flujo = null;
     if (id && id !== 'nuevo') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
     const inv = (await J.api('inventario.listar', {}, { silencio: true })).inventario;
+    // v1.5: líneas de requisiciones aprobadas (un material pedido puede llegar por traslado desde otra obra)
+    const reqLineas = [];
+    if (J.puede('requisiciones', 'V')) { try { (await J.api('registros.listar', { tipo: 'requisicion' }, { silencio: true })).registros.filter(q => (q.firmas || {}).aprobo && q.estado !== 'Anulado')
+      .forEach(q => (q.datos.lineas || []).forEach((l, i) => reqLineas.push({ v: 'REQ:' + q.id + ':' + i, t: 'Req. No. ' + q.consecutivo + ' · ' + l.descripcion + ' · ' + (l.aprobada !== undefined && l.aprobada !== '' ? l.aprobada : l.cantidad) + ' ' + (l.und || ''), q, l, i }))); } catch (e) { } }
     const bk = J.borrador({ tipo: 'traslado', id: reg && reg.id, titulo: reg ? 'Traslado / baja ' + reg.consecutivo : 'Nuevo traslado o baja' });
     const d = bk.inicial(reg ? reg.datos : { tipoMov: 'Traslado entre obras', origen: '', destino: J.st.config.proyecto.nombre, lineas: [] }), ed = !reg || !J.soloLectura(reg, 'inventario');
+    const puedeLlegada = !!(reg && !(reg.firmas || {}).recibe && reg.estado !== 'Anulado' && J.puede('inventario', 'R'));
     m.append(J.titulo(reg ? 'Traslado / baja ' + reg.consecutivo : 'Nuevo traslado o baja', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/inventario' }, 'Volver')));
     const caja = el('div', { class: 'card form' });
     const pintar = () => {
       caja.innerHTML = '';
       caja.append(J.campo('Tipo de movimiento', J.sel(['Traslado entre obras', 'Baja por daño', 'Baja por pérdida o hurto', 'Baja por fin de vida útil', 'Préstamo'], d.tipoMov, v => { d.tipoMov = v; pintar(); }), 'Traslado = pasa de una obra a otra · Baja por daño = ya no sirve · Pérdida o hurto · Fin de vida útil = se gastó · Préstamo = sale y debe volver.'),
         el('div', { class: 'fila-in' }, J.campo('Obra de origen', J.inp('text', d.origen, v => d.origen = v, { disabled: !ed })), J.campo('Obra de destino', J.inp('text', d.destino, v => d.destino = v, { disabled: !ed })),
-          J.campo('Requisición No.', J.inp('text', d.requisicion, v => d.requisicion = v, { disabled: !ed })), J.campo('Vehículo / placa', J.inp('text', d.placa, v => d.placa = v, { disabled: !ed })), J.campo('Conductor', J.inp('text', d.conductor, v => d.conductor = v, { disabled: !ed }))));
+          J.campo('Requisición No.', J.inp('text', d.requisicion, v => d.requisicion = v, { disabled: !ed }), 'Se llena solo si elige un material de una requisición.'),
+          J.campo('Vehículo / placa (opcional)', J.inp('text', d.placa, v => d.placa = v, { disabled: !(ed || puedeLlegada) }), 'Si aún no se sabe, déjelo vacío. Cuando llegue, escríbalo aquí: queda guardado al firmar "Recibe".'),
+          J.campo('Conductor (opcional)', J.inp('text', d.conductor, v => d.conductor = v, { disabled: !(ed || puedeLlegada) }), 'Si aún no se sabe, déjelo vacío y complételo al recibir.')));
       d.lineas.forEach((l, i) => caja.append(el('div', { class: 'fila' },
-        J.campo('Elemento', ed ? J.sel([{ v: '', t: 'Escribir uno nuevo (llega de otra obra)' }].concat(inv.map(x => ({ v: x.id, t: x.descripcion + ' · ' + x.cantidad + ' ' + x.und + ' · ' + x.ubicacion }))), l.inventarioId || '', v => { l.inventarioId = v; const x = inv.find(y => y.id === v); if (x) { l.descripcion = x.descripcion; l.und = x.und; l.codigo = x.codigo; } pintar(); }) : el('div', { class: 'etq' }, l.descripcion)),
+        J.campo('Elemento', ed ? J.sel([{ v: '', t: 'Escribir uno nuevo (llega de otra obra)' }].concat(inv.map(x => ({ v: x.id, t: 'Inventario · ' + x.descripcion + ' · ' + x.cantidad + ' ' + x.und + ' · ' + x.ubicacion })), reqLineas.map(x => ({ v: x.v, t: x.t }))),
+          l.reqId ? 'REQ:' + l.reqId + ':' + l.reqIdx : (l.inventarioId || ''), v => {
+            delete l.reqId; delete l.reqIdx; delete l.reqNo; l.inventarioId = '';
+            if (v.startsWith('REQ:')) { const x = reqLineas.find(y => y.v === v); if (x) { l.reqId = x.q.id; l.reqIdx = x.i; l.reqNo = x.q.consecutivo; l.descripcion = x.l.descripcion; l.und = x.l.und; l.cantidad = x.l.aprobada !== undefined && x.l.aprobada !== '' ? x.l.aprobada : x.l.cantidad; if (!d.requisicion) d.requisicion = x.q.consecutivo; } }
+            else { l.inventarioId = v; const x = inv.find(y => y.id === v); if (x) { l.descripcion = x.descripcion; l.und = x.und; l.codigo = x.codigo; } }
+            pintar(); }, ) : el('div', { class: 'etq' }, l.descripcion + (l.reqNo ? ' · Req. No. ' + l.reqNo : ''))),
+        l.reqNo && ed ? el('div', { class: 'chip ok' }, 'Material de la requisición No. ' + l.reqNo + ': en Facturas queda como "Llega por traslado" y no se pide factura por esa cantidad.') : '',
         !l.inventarioId ? J.campo('Descripción', J.inp('text', l.descripcion, v => l.descripcion = v, { disabled: !ed })) : '', J.campo('Und', J.inp('text', l.und, v => l.und = v, { disabled: !ed })),
         J.campo('Cantidad', J.inp('number', l.cantidad, v => l.cantidad = v, { disabled: !ed, step: 'any' })), J.campo('Estado al salir', J.sel(['', 'Bueno', 'Regular', 'Dañado'], l.estadoSale, v => l.estadoSale = v)),
         J.campo('Estado al recibir', J.sel(['', 'Bueno', 'Regular', 'Dañado'], l.estadoRecibe, v => l.estadoRecibe = v)), J.campo('Observación / motivo de baja', J.inp('text', l.observacion, v => l.observacion = v)),

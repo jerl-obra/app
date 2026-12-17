@@ -144,10 +144,11 @@
         const bloque = el('div', { class: 'frente-bloque' }, el('h4', {}, 'Frente de trabajo: ' + fr + (otros.includes(fr) ? ' (nombre anterior del frente)' : '')));
         if (!filas.length) bloque.append(el('div', { class: 'ayuda' }, ro ? 'Sin actividades en este frente.' : 'Sin actividades todavía en este frente.'));
         filas.forEach((f, n) => {
-          const items = ((J && J.st && J.st.items) || []).filter(i => !J.itemEnFrente || J.itemEnFrente(i.item, fr) || i.item === f.c0);
+          const items = (J && J.st && J.st.items) || [];   // v1.5: todos los ítems del presupuesto, en cualquier frente
+          const corta = t => String(t || '').length > 110 ? String(t).slice(0, 107) + '…' : String(t || '');
           bloque.append(el('div', { class: 'fila' }, el('div', { class: 'fila-n' }, String(n + 1)),
             el('div', { class: 'campo mini' }, el('label', {}, 'Ítem del presupuesto'), el('select', { disabled: ro, onchange: e => { f.c0 = e.target.value; } }, el('option', { value: '' }, '—'),
-              items.map(i => el('option', { value: i.item, selected: f.c0 === i.item }, i.item + ' ' + i.descripcion)))),
+              items.map(i => el('option', { value: i.item, selected: f.c0 === i.item, title: i.descripcion }, i.item + ' · ' + corta(i.descripcion) + ' (' + i.und + ')')))),
             el('div', { class: 'campo mini', style: 'flex:3' }, el('label', {}, 'Descripción de la actividad (ejes, niveles, avance)'), el('textarea', { rows: 2, disabled: ro, oninput: e => { f.c2 = e.target.value; } }, f.c2 || '')),
             ro ? '' : el('button', { type: 'button', class: 'btn-x', title: 'Quitar actividad', onclick: () => { v[k].splice(v[k].indexOf(f), 1); dibujar(); } }, '×')));
         });

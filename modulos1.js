@@ -3,7 +3,7 @@
   'use strict';
   const J = window.JERL, { el, esc, fechaCO } = J, $ = J.$;
   const MENU = [['inicio', 'Inicio'], ['bitacora', 'Bitácora diaria'], ['personal', 'Personal y asistencia'], ['cantidades', 'Cantidades'], ['avance', 'Cronograma y avance'],
-    ['actas', 'Actas de obra'], ['adicionales', 'Adicionales y no previstos'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario y traslados'], ['facturas', 'Facturas'], ['caja', 'Caja menor'], ['sst', 'SST'], ['documentos', 'Documentos'], ['admin', 'Administrador']];
+    ['actas', 'Actas de obra'], ['adicionales', 'Adicionales y no previstos'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario y traslados'], ['viajes', 'Control de viajes'], ['facturas', 'Facturas'], ['caja', 'Caja menor'], ['sst', 'SST'], ['documentos', 'Documentos'], ['admin', 'Administrador']];
   J.PANTALLAS = {};
   const main = () => $('#main');
 
@@ -256,9 +256,9 @@
     m.append(J.titulo('Fotos de la obra'));
     if (J.puede('fotos', 'R')) {
       const meta = { tipo: cfg.tiposEvidencia[0], frente: cfg.frentes[0].nombre, item: '', comentario: '' };
-      const itemsDe = () => J.st.items.filter(i => J.itemEnFrente(i.item, meta.frente));
+      const itemsDe = () => J.st.items;   // v1.5: todos los ítems del presupuesto
       const selItem = el('select', { onchange: e => meta.item = e.target.value });
-      const pintarItems = () => { selItem.innerHTML = ''; selItem.append(el('option', { value: '' }, 'Sin ítem')); itemsDe().forEach(i => selItem.append(el('option', { value: i.item }, i.item + ' ' + i.descripcion))); };
+      const pintarItems = () => { selItem.innerHTML = ''; selItem.append(el('option', { value: '' }, 'Sin ítem')); itemsDe().forEach(i => selItem.append(el('option', { value: i.item }, J.nomItem(i)))); };
       pintarItems();
       const vista = el('img', { class: 'vista' }), info = el('p', { class: 'ayuda' }), entrada = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
       let lista = null;

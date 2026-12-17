@@ -3,7 +3,7 @@
   'use strict';
   const J = window.JERL, { el, fechaCO } = J;
   const MODS = [['inicio', 'Inicio'], ['bitacora', 'Bitácora'], ['fotos', 'Fotos (sin menú: se usan dentro de cada módulo)'], ['personal', 'Personal'], ['cantidades', 'Cantidades'], ['cronograma', 'Cronograma (fechas reales)'], ['avance', 'Avance'],
-    ['actas', 'Actas'], ['adicionales', 'Adicionales'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario'], ['sst', 'SST'], ['documentos', 'Documentos'], ['admin', 'Administrador'], ['facturas', 'Facturas'], ['caja', 'Caja menor']];
+    ['actas', 'Actas'], ['adicionales', 'Adicionales'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario'], ['sst', 'SST'], ['documentos', 'Documentos'], ['admin', 'Administrador'], ['facturas', 'Facturas'], ['caja', 'Caja menor'], ['viajes', 'Control de viajes']];
   const PEST = [['usuarios', 'Usuarios'], ['permisos', 'Permisos por rol'], ['cargos', 'Cargos'], ['proyecto', 'Proyecto y parámetros'], ['presupuesto', 'Presupuesto y cronograma base'],
     ['tablas', 'Tablas base'], ['festivos', 'Festivos'], ['temporales', 'Permisos temporales'], ['delegaciones', 'Delegaciones'], ['sstper', 'Periodicidad SST'], ['correcciones', 'Solicitudes de corrección'], ['vercomo', 'Ver perfil como'], ['auditoria', 'Auditoría']];
   const guardarCfg = async (clave, valor) => { try { await J.api('config.guardar', { clave, valor }); J.st.config[clave] = valor; J.aviso('Guardado', 'verde'); } catch (e) { J.aviso(e.message, 'rojo'); } };
@@ -113,14 +113,38 @@
   };
   P.temporales = async (c, adm) => {
     const r = await J.api('desbloqueos.listar');
-    c.append(el('p', { class: 'ayuda' }, 'Permiso temporal para modificar un registro ya firmado o para registrar en un módulo que el rol no tiene. Vence solo en la fecha y hora indicadas y queda en la auditoría con el motivo.'));
-    const d = { modulo: 'bitacora' };
-    if (adm) c.append(el('div', { class: 'form' }, J.campo('Usuario', J.sel([''].concat(J.st.usuarios.map(u => u.usuario)), '', v => d.usuario = v)), J.campo('Módulo', J.sel(MODS.map(x => ({ v: x[0], t: x[1] })), d.modulo, v => d.modulo = v)),
-      J.campo('Registro específico (opcional)', J.inp('text', '', v => d.registroId = v), 'Código interno del registro (aparece en la auditoría). Vacío = todo el módulo con permiso de registrar.'),
-      J.campo('Vence', J.inp('datetime-local', '', v => d.hasta = v.length === 16 ? v + ':00' : v)), J.campo('Motivo', J.inp('text', '', v => d.motivo = v)),
-      el('button', { class: 'btn', onclick: async () => { try { await J.api('desbloqueos.crear', d); J.ir('#/admin/temporales'); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Dar permiso temporal')));
-    c.append(J.tabla([{ t: 'Usuario', k: 'usuario' }, { t: 'Módulo', k: 'modulo' }, { t: 'Registro', k: 'registroId' }, { t: 'Vence', f: x => x.hasta.replace('T', ' ').slice(0, 16) }, { t: 'Motivo', k: 'motivo' }, { t: 'Otorgó', k: 'otorgadoPor' },
-      { t: 'Activo', f: x => String(x.activo) === 'true' && adm ? el('button', { class: 'btn mini sec', onclick: async () => { await J.api('desbloqueos.revocar', { id: x.id }); J.ir('#/admin/temporales'); } }, 'Revocar') : String(x.activo) === 'true' ? 'Sí' : 'No' }], r.desbloqueos));
+    c.append(el('p', { class: 'ayuda' }, 'Permiso temporal: da más permisos de los que tiene el cargo, por un tiempo. Puede ser para una persona o para TODOS los usuarios, en un módulo o en TODOS los módulos, ' +
+      'con nivel Ver, Registrar (crear y editar) o Aprobar (firmar aprobaciones y anular). También puede permitir modificar registros ya firmados. Vence solo en la fecha y hora indicadas, se puede revocar antes, y todo queda en la auditoría con el motivo. ' +
+      '"Todos los módulos" no incluye Administración (para eso elija Administración a propósito).'));
+    const d = { usuario: '', modulo: 'bitacora', nivel: 'R', editarFirmados: false, registroId: '' };
+    const NIV = [{ v: 'V', t: 'V · Ver (solo mirar y descargar)' }, { v: 'R', t: 'R · Registrar (crear, editar, firmar lo propio)' }, { v: 'A', t: 'A · Aprobar (todo lo anterior + aprobar y anular)' }];
+    if (adm) {
+      const f = el('div', { class: 'card form' });
+      const pintar = () => {
+        f.innerHTML = '';
+        f.append(el('h3', {}, 'Dar permiso temporal'),
+          el('div', { class: 'fila-in' },
+            J.campo('Usuario', J.sel([{ v: '', t: '— Elija —' }, { v: '*', t: 'TODOS los usuarios' }].concat(J.st.usuarios.map(u => ({ v: u.usuario, t: u.usuario + ' · ' + (u.nombre || '') + ' (' + u.rol + ')' }))), d.usuario, v => d.usuario = v), 'Una persona, o todos los usuarios activos.'),
+            J.campo('Módulo', J.sel([{ v: '*', t: 'TODOS los módulos (menos Administración)' }].concat(MODS.map(x => ({ v: x[0], t: x[1] }))), d.modulo, v => d.modulo = v)),
+            J.campo('Nivel de permiso', J.sel(NIV, d.nivel, v => d.nivel = v), 'Si el cargo ya tiene un nivel mayor, se conserva el mayor.')),
+          el('label', { class: 'chkl' }, el('input', { type: 'checkbox', checked: d.editarFirmados, onchange: e => d.editarFirmados = e.target.checked }), ' También puede modificar registros ya firmados de ese módulo (queda copia de la versión anterior)'),
+          J.campo('Solo un registro (opcional)', J.inp('text', d.registroId, v => d.registroId = v), 'Código interno de un registro (sale en la auditoría o en "Solicitudes de corrección"). Si lo escribe, el permiso sirve solo para modificar ese registro y se ignora el nivel.'),
+          el('div', { class: 'fila-in' }, J.campo('Vence', J.inp('datetime-local', d.hasta ? d.hasta.slice(0, 16) : '', v => d.hasta = v.length === 16 ? v + ':00' : v), 'Fecha y hora en que el permiso deja de funcionar.'),
+            J.campo('Motivo', J.inp('text', d.motivo || '', v => d.motivo = v), 'Por qué se da (queda en la auditoría).')),
+          el('button', { class: 'btn', onclick: async () => {
+            if (!d.usuario) return J.aviso('Elija el usuario (o TODOS).', 'naranja');
+            const quien = d.usuario === '*' ? 'TODOS los usuarios' : d.usuario, que = d.modulo === '*' ? 'TODOS los módulos' : (MODS.find(x => x[0] === d.modulo) || [, d.modulo])[1];
+            if ((d.usuario === '*' || d.modulo === '*' || d.modulo === 'admin') && !(await J.confirmar('Va a dar permiso ' + (NIV.find(x => x.v === d.nivel) || {}).t + ' a ' + quien + ' en ' + que + (d.editarFirmados ? ', incluso para modificar registros firmados' : '') + '. ¿Continuar?'))) return;
+            try { await J.api('desbloqueos.crear', d, { texto: 'Dando el permiso…' }); J.aviso('Permiso temporal dado.', 'verde'); J.ir('#/admin/temporales'); } catch (e) { J.aviso(e.message, 'rojo'); }
+          } }, 'Dar permiso temporal'));
+      };
+      pintar(); c.append(f);
+    }
+    const n0 = new Date(), ahora = new Date(n0 - n0.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+    c.append(J.tabla([{ t: 'Usuario', f: x => x.usuario === '*' ? 'TODOS' : x.usuario }, { t: 'Módulo', f: x => x.modulo === '*' ? 'TODOS' : x.modulo },
+      { t: 'Permiso', f: x => x.registroId ? 'Modificar el registro ' + x.registroId : (x.nivel || 'R') + (String(x.editarFirmados) === 'true' ? ' + modificar firmados' : '') },
+      { t: 'Vence', f: x => String(x.hasta).replace('T', ' ').slice(0, 16) }, { t: 'Motivo', k: 'motivo' }, { t: 'Otorgó', k: 'otorgadoPor' },
+      { t: 'Estado', f: x => String(x.activo) !== 'true' ? 'Revocado' : String(x.hasta) < ahora ? 'Vencido' : adm ? el('button', { class: 'btn mini sec', onclick: async () => { await J.api('desbloqueos.revocar', { id: x.id }); J.ir('#/admin/temporales'); } }, 'Vigente · Revocar') : 'Vigente' }], r.desbloqueos));
   };
   P.delegaciones = async (c) => {
     const l = J.st.config.delegaciones || [], puede = ['Residente', 'Administrador'].includes(J.st.yo.rol);

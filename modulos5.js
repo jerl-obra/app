@@ -171,7 +171,7 @@
       const t = el('table', { class: 'tdatos gantt' }, el('tr', {}, el('th', {}, 'Fila'), el('th', {}, 'Ítem en el archivo'), el('th', {}, 'Ítem del presupuesto (app)'), el('th', {}, ''),
         ...Array.from({ length: maxS }, (_, i) => el('th', {}, 'S' + (i + 1))), el('th', {}, 'Estado'), el('th', {}, 'Notas por semana')));
       res.filas.forEach(f => {
-        const sel = J.sel([{ v: '', t: '— No importar —' }].concat(items.map(i => ({ v: i.item, t: i.item + ' ' + i.descripcion }))), f.item, v => { f.item = v; f.parecido = v ? parecido(items.find(i => i.item === v).descripcion, f.actividad) : 0; pintar(); });
+        const sel = J.sel([{ v: '', t: '— No importar —' }].concat(items.map(i => ({ v: i.item, t: J.nomItem(i) }))), f.item, v => { f.item = v; f.parecido = v ? parecido(items.find(i => i.item === v).descripcion, f.actividad) : 0; pintar(); });
         const aviso = !f.item ? el('div', { class: 'chip bad' }, 'Sin ítem: no se importa') : f.parecido < 0.35 ? el('div', { class: 'chip warn' }, '⚠ Las actividades se parecen poco: verifique') : el('div', { class: 'chip ok' }, '✓ Coincide');
         t.append(el('tr', {}, el('td', { rowspan: 2 }, String(f.fila)), el('td', { rowspan: 2 }, el('b', {}, f.itemArchivo), el('br'), el('small', {}, f.actividad.slice(0, 90))), el('td', { rowspan: 2 }, sel, aviso), el('td', {}, 'Prog.'),
           ...Array.from({ length: maxS }, (_, i) => celda(f.prog.includes(i + 1), 'g-prog')), el('td', { rowspan: 2 }, f.estado || (f.estadoTexto ? '(' + f.estadoTexto + ')' : 'Automático')),
@@ -634,10 +634,89 @@
         .filter(x => J.puede(x[0].split('/')[1], 'V')).map(x => el('li', {}, el('a', { href: x[0] }, x[1]))))));
   };
 
+
+  /* ======================= v1.5 · CONTROL DE VIAJES (vale de volqueta / camioneta) — uso de la Ing. Residente ======================= */
+  const TIPOS_VEH = ['Volqueta', 'Camioneta', 'Otro'];
+  J.PANTALLAS.viajes = async (m, id) => {
+    if (id) return verViaje(m, id);
+    const r = await J.api('registros.listar', { tipo: 'viaje' }), l = r.registros.filter(x => x.estado !== 'Anulado');
+    const hoy = J.hoy(), mes = hoy.slice(0, 7), vol = a => a.reduce((s, x) => s + Number((x.datos || {}).volumen || 0), 0);
+    const rango = { desde: mes + '-01', hasta: hoy };
+    m.append(J.titulo('Control de viajes', J.puede('viajes', 'R') ? el('a', { class: 'btn', href: '#/viajes/nuevo' }, '+ Nuevo vale de viaje') : ''));
+    m.append(el('p', { class: 'ayuda' }, 'Vale de control de cada viaje de volqueta o camioneta (escombros, tierra, material sobrante u otro). Se llena un vale por viaje: datos del vehículo, cargue, descargue, volumen y firmas. ' +
+      'Con "Duplicar" se crea el siguiente viaje del mismo vehículo sin volver a escribir todo. El vale se descarga en Excel y PDF con el formato de JERL (original y copia en la misma hoja). Este módulo es de uso de la Ing. Residente.'));
+    const k = el('div', { class: 'kpis' });
+    const kp = (t, v, sub) => el('div', { class: 'kpi' }, el('span', {}, t), el('b', {}, v), sub ? el('small', {}, sub) : '');
+    const lh = l.filter(x => x.fecha === hoy), lm = l.filter(x => x.fecha.slice(0, 7) === mes);
+    k.append(kp('Viajes hoy', String(lh.length), J.num(vol(lh), 2) + ' m3'), kp('Viajes del mes', String(lm.length), J.num(vol(lm), 2) + ' m3'), kp('Total de la obra', String(l.length), J.num(vol(l), 2) + ' m3'));
+    const porItem = {}; l.forEach(x => { const it = (x.datos || {}).item; if (it) porItem[it] = (porItem[it] || 0) + Number(x.datos.volumen || 0); });
+    Object.keys(porItem).forEach(it => { const i = J.st.items.find(y => y.item === it); if (i) k.append(kp('Ítem ' + it + ' (' + i.und + ')', J.num(porItem[it], 2) + ' m3', 'Presupuesto: ' + J.num(i.cantidad, 2) + ' ' + i.und)); });
+    m.append(k);
+    m.append(el('div', { class: 'card fila-in' }, el('b', {}, 'Relación de viajes'), J.campo('Desde', J.inp('date', rango.desde, v => rango.desde = v)), J.campo('Hasta', J.inp('date', rango.hasta, v => rango.hasta = v)),
+      el('button', { class: 'btn sec', onclick: async () => { try { descargarPar(await J.api('excel.viajes', Object.assign({ logo: J.logoDataUrl }, rango), { texto: 'Armando la relación de viajes…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Descargar relación (Excel y PDF)')));
+    m.append(J.tabla([{ t: 'Vale No.', k: 'consecutivo' }, { t: 'Fecha', f: x => fechaCO(x.fecha) }, { t: 'Vehículo', f: x => (x.datos.tipoVehiculo || '') + ' ' + (x.datos.placa || '') }, { t: 'Conductor', f: x => x.datos.conductor || '' },
+      { t: 'Material', f: x => x.datos.material || '' }, { t: 'Volumen (m3)', f: x => x.datos.volumen === '' || x.datos.volumen === undefined ? '' : J.num(x.datos.volumen, 2), c: 'num' }, { t: 'Descargue', f: x => x.datos.descargueLugar || '' },
+      { t: 'Estado', f: x => J.chipEstado(x.estado) }], r.registros, { click: x => J.ir('#/viajes/' + x.id), vacio: 'Todavía no hay vales de viaje.' }));
+  };
+  async function verViaje(m, id) {
+    let reg = null, flujo = null, base = null;
+    const dup = id.startsWith('duplicar-') ? id.slice(9) : '';
+    if (id !== 'nuevo' && !dup) { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
+    if (dup) base = (await J.api('registros.obtener', { id: dup })).registro;
+    const ult = !reg && !base ? ((await J.api('registros.listar', { tipo: 'viaje', limite: 1 }, { silencio: true })).registros[0] || null) : null;
+    const de = (base || ult || {}).datos || {};
+    const bk = J.borrador({ tipo: 'viaje', id: reg && reg.id, titulo: reg ? 'Vale de viaje No. ' + reg.consecutivo : 'Nuevo vale de viaje' });
+    const d = bk.inicial(reg ? reg.datos : { fecha: J.hoy(), codigoFormato: de.codigoFormato || '', versionFormato: de.versionFormato || '',
+      tipoVehiculo: base ? de.tipoVehiculo : 'Volqueta', marca: base ? de.marca || '' : '', placa: base ? de.placa || '' : '', conductor: base ? de.conductor || '' : '',
+      cargueLugar: base ? de.cargueLugar || '' : (J.st.config.proyecto.nombre || ''), material: base ? de.material || '' : '', volumen: base ? de.volumen : '', horaCargue: '', distancia: base ? de.distancia : '',
+      descargueLugar: base ? de.descargueLugar || '' : '', horaDescargue: '', observaciones: '', item: base ? de.item || '' : '', despachadoPor: J.st.yo.nombre, recibidoPor: base ? de.recibidoPor || '' : '' });
+    const ro = J.soloLectura(reg, 'viajes') || !J.puede('viajes', 'R');
+    m.append(J.titulo(reg ? 'Vale de viaje No. ' + reg.consecutivo : base ? 'Nuevo vale (copia del No. ' + base.consecutivo + ')' : 'Nuevo vale de viaje', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/viajes' }, 'Volver')));
+    const zonaB = el('div', {}); m.append(zonaB);
+    const f = el('div', { class: 'card form' });
+    const C = (lab, k, tipo, ay, extra) => J.campo(lab, J.inp(tipo || 'text', d[k], v => d[k] = v, Object.assign({ disabled: ro }, extra || {})), ay);
+    const materiales = [...new Set((await J.api('registros.listar', { tipo: 'viaje' }, { silencio: true })).registros.map(x => (x.datos || {}).material).filter(Boolean))];
+    const dl = el('datalist', { id: 'dl-mat' }, materiales.map(x => el('option', { value: x })));
+    const pintar = () => {
+      f.innerHTML = '';
+      f.append(dl, el('h2', {}, 'Datos del vale'),
+        el('div', { class: 'fila-in' }, C('Fecha', 'fecha', 'date', 'Día del viaje.'), C('Código del formato', 'codigoFormato', 'text', 'Código del formato en el sistema de gestión de JERL (lo define JERL). Se copia del último vale.'),
+          C('Versión del formato', 'versionFormato', 'text', 'Versión y fecha del formato (lo define JERL).')),
+        el('h3', {}, 'Datos del vehículo'),
+        el('div', { class: 'fila-in' }, J.campo('Tipo de vehículo', J.sel(TIPOS_VEH, d.tipoVehiculo, v => d.tipoVehiculo = v), 'Volqueta = carga pesada de escombros o tierra · Camioneta = cargas pequeñas · Otro = cualquier otro vehículo (escríbalo en marca o modelo).'),
+          C('Marca o modelo', 'marca'), C('Placa No.', 'placa', 'text', 'Se guarda en mayúsculas.'), C('Conductor', 'conductor', 'text', 'Nombre de quien maneja el vehículo.')),
+        el('h3', {}, 'Cargue'),
+        el('div', { class: 'fila-in' }, C('Localización del cargue', 'cargueLugar', 'text', 'Dónde se carga (por defecto, la obra).'), J.campo('Tipo de material', J.inp('text', d.material, v => d.material = v, { disabled: ro, list: 'dl-mat' }), 'Qué se transporta (escombros, tierra, sobrantes…). Se sugieren los materiales ya usados.'),
+          C('Volumen de la carga (m3)', 'volumen', 'number', 'Metros cúbicos que lleva el vehículo.', { step: 'any', min: 0 }), C('Hora de cargue', 'horaCargue', 'time'), C('Distancia a transportar (km)', 'distancia', 'number', 'Kilómetros aproximados hasta el descargue.', { step: 'any', min: 0 })),
+        el('h3', {}, 'Descargue'),
+        el('div', { class: 'fila-in' }, C('Localización del descargue', 'descargueLugar', 'text', 'Escombrera, botadero, otra obra o bodega.'), C('Hora de descargue', 'horaDescargue', 'time', 'Se puede completar cuando confirmen la llegada.')),
+        J.campo('Ítem del presupuesto (opcional)', J.sel([{ v: '', t: 'Ninguno' }].concat(J.st.items.map(i => ({ v: i.item, t: J.nomItem(i) }))), d.item, v => d.item = v), 'Si el viaje corresponde a un ítem (por ejemplo, retiro de residuos a escombrera), el volumen se suma para el seguimiento de ese ítem.'),
+        J.campo('Observaciones', el('textarea', { rows: 2, disabled: ro, oninput: e => d.observaciones = e.target.value }, d.observaciones || '')),
+        el('h3', {}, 'Firmas'),
+        el('div', { class: 'fila-in' }, C('Despachado por', 'despachadoPor', 'text', 'Quien despacha el viaje (firma en "Despachado por", abajo).'), C('Recibido por', 'recibidoPor', 'text', 'Quien recibe en el sitio de descargue.')),
+        el('div', { class: 'barra' }, ...[['firmaConductor', 'Firma del conductor'], ['firmaRecibe', 'Firma de quien recibe']].map(([k, t]) => el('span', {}, d[k] ? el('span', { class: 'chip ok' }, '✓ ' + t) : el('span', { class: 'chip' }, t + ': pendiente'), ' ',
+          ro ? '' : el('button', { class: 'btn mini sec', onclick: async () => { const img = await J.pedirFirma(t); if (!img) return; try { d[k] = (await J.api('firma.subir', { firma: img, tipo: 'viaje', campo: k, registroId: reg ? reg.id : '' }, { texto: 'Guardando la firma…' })).firmaId; pintar(); } catch (e) { J.aviso(e.message, 'rojo'); } } }, d[k] ? 'Firmar de nuevo' : 'Firmar')))));
+      if (ro) f.querySelectorAll('select').forEach(x => x.disabled = true);
+    };
+    pintar(); m.append(f);
+    if (!ro) bk.vigilar(() => d, f, zonaB);
+    if (!ro) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => {
+      if (!d.fecha) return J.aviso('Escriba la fecha.', 'naranja');
+      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'viaje', fecha: d.fecha, datos: d } }, { texto: 'Guardando el vale…' }); bk.limpiar(); J.aviso(reg ? 'Vale guardado.' : 'Vale No. ' + r.registro.consecutivo + ' creado.', 'verde'); J.ir('#/viajes/' + r.registro.id); }
+      catch (e) { J.aviso(e.message, 'rojo'); }
+    } }, reg ? 'Guardar cambios' : 'Guardar vale'), J.botonEliminarBorrador(reg, '#/viajes')));
+    if (!reg) return;
+    m.append(J.panelFotos({ registroId: reg.id, modulo: 'viajes', titulo: 'Fotos del viaje (opcional)', obligatorio: false, soloLectura: reg.estado === 'Anulado', tipo: 'Control de viajes', comentario: 'Vale de viaje No. ' + reg.consecutivo, ayuda: 'Por ejemplo: el vehículo cargado, la placa o el recibo de la escombrera.' }));
+    m.append(J.panelFlujo(reg, flujo, () => J.ir('#/viajes/' + reg.id), async () => d));
+    m.append(el('div', { class: 'barra' }, el('button', { class: 'btn sec', onclick: async () => { try { descargarPar(await J.api('excel.viaje', { id: reg.id, logo: J.logoDataUrl }, { texto: 'Llenando el vale…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Descargar vale (Excel y PDF)'),
+      J.puede('viajes', 'R') ? el('a', { class: 'btn sec', href: '#/viajes/duplicar-' + reg.id }, 'Duplicar (siguiente viaje del mismo vehículo)') : '',
+      reg.estado !== 'Borrador' && J.puede('viajes', 'A') ? el('button', { class: 'btn sec rojo', onclick: () => J.anular(reg, '#/viajes') }, 'Anular') : ''));
+  }
+
   /* ======================= v1.4 · INICIO → MIS BORRADORES ======================= */
   const RUTA_TIPO = { bitacora: r => '#/bitacora/' + r.fecha, requisicion: r => '#/requisiciones/' + r.id, factura: r => '#/facturas/' + r.id, caja: r => '#/caja/' + r.id, adicional: r => '#/adicionales/' + r.id,
-    nopago: r => '#/adicionales/nopago/' + r.id, balance: r => '#/adicionales/balance/' + r.id, traslado: r => '#/inventario/traslado/' + r.id, sst: r => '#/sst/' + r.subtipo + '/' + r.id, acta: r => '#/actas/' + r.id };
-  const NOMBRE_TIPO = { bitacora: 'Bitácora', requisicion: 'Requisición', factura: 'Factura', caja: 'Caja menor', adicional: 'Adicional', nopago: 'NO PAGO', balance: 'Balance', traslado: 'Traslado', sst: 'SST', acta: 'Acta' };
+    nopago: r => '#/adicionales/nopago/' + r.id, balance: r => '#/adicionales/balance/' + r.id, traslado: r => '#/inventario/traslado/' + r.id, viaje: r => '#/viajes/' + r.id, sst: r => '#/sst/' + r.subtipo + '/' + r.id, acta: r => '#/actas/' + r.id };
+  const NOMBRE_TIPO = { bitacora: 'Bitácora', requisicion: 'Requisición', factura: 'Factura', caja: 'Caja menor', adicional: 'Adicional', nopago: 'NO PAGO', balance: 'Balance', traslado: 'Traslado', viaje: 'Vale de viaje', sst: 'SST', acta: 'Acta' };
   const inicioPrev = J.PANTALLAS.inicio;
   J.PANTALLAS.inicio = async (m, a, b) => {
     await inicioPrev(m, a, b);

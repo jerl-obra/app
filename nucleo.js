@@ -68,6 +68,8 @@
       try { await J.api('registros.eliminarBorrador', { id: reg.id }, { texto: 'Eliminando el borrador…' }); J.aviso('Borrador eliminado.', 'verde'); J.ir(volver); } catch (e) { J.aviso(e.message, 'rojo'); }
     } }, 'Eliminar borrador');
   };
+  /** Nombre de un ítem para listas desplegables: código + descripción (recortada si es muy larga; completa al pasar el mouse). */
+  J.nomItem = (i) => { const t = String((i && i.descripcion) || ''); return (i ? i.item : '') + ' · ' + (t.length > 110 ? t.slice(0, 107) + '…' : t); };
   /** ¿El ítem pertenece al frente? Un frente sin lista de ítems abarca todos los ítems del presupuesto. */
   J.itemEnFrente = (item, frente) => { if (!frente) return true; const f = ((J.st && J.st.config.frentes) || []).find(x => x.nombre === frente); return !f || !(f.items || []).length || f.items.includes(item); };
   J.puede = (modulo, nivel) => { const N = { B: 0, V: 1, R: 2, A: 3 }; return J.st && N[(J.st.permisos || {})[modulo] || 'B'] >= N[nivel]; };
@@ -89,11 +91,22 @@
     return j;
   }
   /** Llama al servidor. Con {cola:true}, si no hay señal guarda la operación en el celular y la envía sola al volver la conexión. */
+  /* v1.5 · Memoria corta de consultas: al volver a una pantalla vista hace poco se muestra al instante.
+   * Cualquier guardado, firma o cambio borra esta memoria, así lo que se ve siempre incluye lo último que se hizo en este equipo. */
+  const LECTURAS = new Set(['registros.listar', 'registros.obtener', 'cronograma.datos', 'facturas.cruce', 'inventario.listar', 'fotos.listar', 'fotos.miniaturas', 'mediciones.listar', 'balance.base',
+    'documentos.catalogo', 'documentos.listar', 'caja.resumen', 'sst.cumplimiento', 'asistencia.obtener', 'asistencia.mes', 'borradores.mios', 'homologaciones.obtener', 'viajes.resumen']);
+  const memo = new Map(), VIGENCIA = 45000;
+  J.olvidarConsultas = () => memo.clear();
   J.api = async (accion, p, op = {}) => {
+    const clave = LECTURAS.has(accion) && !op.fresco ? accion + '|' + JSON.stringify(p || {}) + '|' + (J.vistaComo || '') : '';
+    if (clave) { const m = memo.get(clave); if (m && Date.now() - m.t < (accion === 'fotos.miniaturas' ? 600000 : VIGENCIA)) return JSON.parse(m.v); }
+    else if (accion !== 'inicio') memo.clear();
     try {
       if (!navigator.onLine) throw new Error('sin señal');
       if (!op.silencio) J.cargando(true, op.texto);
-      return await llamar(accion, p);
+      const r = await llamar(accion, p);
+      if (clave) { try { memo.set(clave, { t: Date.now(), v: JSON.stringify(r) }); } catch (e) { } }
+      return r;
     } catch (e) {
       if (e.sesion) { J.salir(true); throw e; }
       if (!e.servidor && op.cola) {
