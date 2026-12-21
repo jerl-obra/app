@@ -248,7 +248,7 @@
     if (c.t === 'op') { const sel = x.op || x; return c.op.concat(c.otro ? [typeof c.otro === 'string' ? c.otro : 'Otro'] : []).map(o => marcar(o === sel) + ' ' + esc(o)).join('&nbsp; ') + (x.otro ? ': ' + esc(x.otro) : ''); }
     if (c.t === 'mc') { const sel = x.sel || []; return c.op.concat(c.otro ? [typeof c.otro === 'string' ? c.otro : 'Otro'] : []).map(o => marcar(sel.includes(o)) + ' ' + esc(o)).join('&nbsp; ') + (x.otro ? ': ' + esc(x.otro) : ''); }
     if (c.t === 'firma') return imgFirma(x, ctx);
-    if (c.t === 'item') { const it = (ctx.items || []).find(i => i.item === x); return esc(it ? it.item + ' ' + it.descripcion : x); }
+    if (c.t === 'item') { const it = (ctx.items || []).find(i => (window.JERL && JERL.normItem ? JERL.normItem(i.item) === JERL.normItem(x) : i.item === x)); return esc(it ? it.item + ' ' + it.descripcion : x); }
     return esc(x).replace(/\n/g, '<br>');
   }
   function imgFirma(f, ctx) {

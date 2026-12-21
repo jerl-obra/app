@@ -232,12 +232,12 @@
       J.tabla([{ t: 'Informe', k: 'consecutivo' }, { t: 'Periodo', f: x => fechaCO(x.desde) + ' a ' + fechaCO(x.hasta) }, { t: 'Estado', f: x => J.chipEstado(String(x.anulado) === 'true' ? 'Anulado' : x.estado) }], r.informes, { click: x => J.ir('#/documentos/informes/' + x.id), vacio: 'Aún no hay informes.' })));
   };
   async function nuevoInforme(tipo) {
-    const hoy = J.hoy(), d = tipo === 'semanal' ? { desde: masD(lunes(hoy), -7), hasta: masD(lunes(hoy), -1) } : tipo === 'mensual' ? { desde: masD(hoy.slice(0, 8) + '01', 0), hasta: hoy } : { desde: '', hasta: hoy };
-    if (tipo === 'mensual') { const x = new Date(hoy.slice(0, 8) + '01T12:00:00'); x.setMonth(x.getMonth() - 1); d.desde = x.toISOString().slice(0, 10); const y = new Date(hoy.slice(0, 8) + '01T12:00:00'); y.setDate(0); d.hasta = y.toISOString().slice(0, 10); }
+    const hoy = J.hoy(), d = { desde: '', hasta: hoy };
+    try { d.desde = (await J.api('informe.inicio', {}, { texto: 'Buscando la fecha de inicio de la obra…' })).desde; } catch (e) { }   // por defecto: desde el inicio de la obra
     const ok = await J.modal('Nuevo ' + TIPOS[tipo][0].toLowerCase(), el('div', { class: 'form' }, el('p', { class: 'ayuda' }, TIPOS[tipo][1]),
-      J.campo('Desde (fecha A)', J.inp('date', d.desde, v => d.desde = v), tipo === 'cierre' ? 'Vacío = desde el acta de inicio del contrato.' : 'Primer día que cubre el informe.'), J.campo('Hasta (fecha B)', J.inp('date', d.hasta, v => d.hasta = v), 'Último día que cubre el informe.')),
+      J.campo('Desde (fecha A)', J.inp('date', d.desde, v => d.desde = v), 'Por defecto, la fecha de inicio de la obra (acta de inicio o, si no está, el primer día del cronograma). Cámbiela si necesita otro periodo.'), J.campo('Hasta (fecha B)', J.inp('date', d.hasta, v => d.hasta = v), 'Último día que cubre el informe.')),
       [{ t: 'Cancelar', v: false, c: 'sec' }, { t: 'Crear', v: async () => {
-        try { if (tipo === 'cierre' && !d.desde) { const pp = await J.api('informe.preparar', { subtipo: 'cierre', hasta: d.hasta }, { silencio: true }); d.desde = pp.desde; }
+        try { if (!d.desde) { d.desde = (await J.api('informe.inicio', {}, { silencio: true })).desde; }
           const r = await J.api('registros.guardar', { registro: { tipo: 'informe', subtipo: tipo, datos: { desde: d.desde, hasta: d.hasta, textos: {} } } }, { texto: 'Creando el informe…' }); location.hash = '#/documentos/informes/' + r.registro.id; return true; } catch (e) { J.aviso(e.message, 'rojo'); return false; } } }]);
     if (!ok) location.hash = '#/documentos/informes';
   }

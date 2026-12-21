@@ -5,7 +5,7 @@
   const dias = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
   const colorConsumo = p => p > 1.000001 ? ['rojo', '#D32F2F'] : p >= 0.999999 ? ['Completo', '#4A7C8C'] : p >= 0.9 ? ['naranja', '#E8710A'] : p > 0.7 ? ['amarillo', '#C9A100'] : ['verde', '#2E7D32'];
   const programado = (it, f) => { if (!it.inicioProp || !it.finProp) return 0; if (f < it.inicioProp) return 0; if (f >= it.finProp) return 1; const n = dias(it.inicioProp, it.finProp) + 1; return (dias(it.inicioProp, f) + 1) / n; };
-  const acumulado = (med, item, hasta) => med.filter(m => m.item === item && (!hasta || m.fecha <= hasta)).reduce((s, m) => s + Number(m.cantidad), 0);
+  const acumulado = (med, item, hasta) => med.filter(m => J.normItem(m.item) === J.normItem(item) && (!hasta || m.fecha <= hasta)).reduce((s, m) => s + Number(m.cantidad), 0);
   const descargarPar = r => { J.descargar(r.xlsx); if (r.pdf) J.descargar(r.pdf); };
 
   /* ---------------- CANTIDADES ---------------- */
@@ -19,7 +19,9 @@
         J.st.items, { click: x => J.ir('#/cantidades/' + x.item) }));
       return;
     }
-    const it = J.st.items.find(i => i.item === item), mi = med.filter(x => x.item === item).sort((a, b) => a.fecha < b.fecha ? 1 : -1), acu = acumulado(med, item), p = acu / it.cantidad, c = colorConsumo(p);
+    const it0 = J.st.items.find(i => J.normItem(i.item) === J.normItem(item));
+    if (!it0) { m.append(J.titulo('Ítem ' + item, el('a', { class: 'btn sec', href: '#/cantidades' }, 'Volver')), el('div', { class: 'card' }, 'Este ítem no está en el presupuesto del proyecto actual. Vuelva a la lista y ábralo desde allí.')); return; }
+    const it = it0, mi = med.filter(x => J.normItem(x.item) === J.normItem(item)).sort((a, b) => a.fecha < b.fecha ? 1 : -1), acu = acumulado(med, item), p = acu / it.cantidad, c = colorConsumo(p);
     m.append(J.titulo('Ítem ' + it.item + ' · ' + it.descripcion, el('a', { class: 'btn sec', href: '#/cantidades' }, 'Volver')));
     m.append(el('div', { class: 'kpis' }, el('div', { class: 'kpi' }, el('span', {}, 'Contratada'), el('b', {}, J.num(it.cantidad, 4) + ' ' + it.und)), el('div', { class: 'kpi' }, el('span', {}, 'Medida acumulada'), el('b', {}, J.num(acu, 4) + ' ' + it.und)),
       el('div', { class: 'kpi', style: 'border-color:' + c[1] }, el('span', {}, 'Consumo'), el('b', { style: 'color:' + c[1] }, J.pct(p)))));

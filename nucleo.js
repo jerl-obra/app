@@ -210,6 +210,8 @@
 
   /* ---------- foto con marca de agua (una sola foto, 1920 px, JPEG) ---------- */
   let logoImg = new Image(); logoImg.src = 'logo.png';
+  /** v1.7.1: número de ítem como texto con 2 decimales ("1.00"), igual que en el servidor. */
+  J.normItem = v => { if (v === undefined || v === null) return ''; const t = String(v).trim(); return /^-?\d+(\.\d{1,2})?$/.test(t) ? Number(t).toFixed(2) : t; };
   J.logoDataUrl = '';
   fetch('logo.png').then(r => r.blob()).then(b => { const f = new FileReader(); f.onload = () => J.logoDataUrl = f.result; f.readAsDataURL(b); }).catch(() => { });
   J.gps = () => new Promise(res => {

@@ -166,7 +166,7 @@
     grupos.forEach(g => {
       const l = filas.filter(f => (f.c1 || nombres[0] || 'Sin frente') === g);
       h += `<tr><td colspan="3" class="lab"><b>Frente de trabajo: ${esc(g)}</b></td></tr>`;
-      h += l.length ? l.map((f, n) => { const it = (ctx.items || []).find(i => i.item === f.c0); return `<tr><td class="c">${n + 1}</td><td>${esc(it ? it.item + ' ' + it.descripcion : f.c0 || '')}</td><td>${esc(f.c2 || '')}</td></tr>`; }).join('') : '<tr><td colspan="3">Sin actividades registradas en este frente.</td></tr>';
+      h += l.length ? l.map((f, n) => { const it = (ctx.items || []).find(i => JERL.normItem(i.item) === JERL.normItem(f.c0)); return `<tr><td class="c">${n + 1}</td><td>${esc(it ? it.item + ' ' + it.descripcion : f.c0 || '')}</td><td>${esc(f.c2 || '')}</td></tr>`; }).join('') : '<tr><td colspan="3">Sin actividades registradas en este frente.</td></tr>';
     });
     return h + '</table>';
   }

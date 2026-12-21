@@ -652,7 +652,7 @@
     const lh = l.filter(x => x.fecha === hoy), lm = l.filter(x => x.fecha.slice(0, 7) === mes);
     k.append(kp('Viajes hoy', String(lh.length), J.num(vol(lh), 2) + ' m3'), kp('Viajes del mes', String(lm.length), J.num(vol(lm), 2) + ' m3'), kp('Total de la obra', String(l.length), J.num(vol(l), 2) + ' m3'));
     const porItem = {}; l.forEach(x => { const it = (x.datos || {}).item; if (it) porItem[it] = (porItem[it] || 0) + Number(x.datos.volumen || 0); });
-    Object.keys(porItem).forEach(it => { const i = J.st.items.find(y => y.item === it); if (i) k.append(kp('Ítem ' + it + ' (' + i.und + ')', J.num(porItem[it], 2) + ' m3', 'Presupuesto: ' + J.num(i.cantidad, 2) + ' ' + i.und)); });
+    Object.keys(porItem).forEach(it => { const i = J.st.items.find(y => J.normItem(y.item) === J.normItem(it)); if (i) k.append(kp('Ítem ' + it + ' (' + i.und + ')', J.num(porItem[it], 2) + ' m3', 'Presupuesto: ' + J.num(i.cantidad, 2) + ' ' + i.und)); });
     m.append(k);
     m.append(el('div', { class: 'card fila-in' }, el('b', {}, 'Relación de viajes'), J.campo('Desde', J.inp('date', rango.desde, v => rango.desde = v)), J.campo('Hasta', J.inp('date', rango.hasta, v => rango.hasta = v)),
       el('button', { class: 'btn sec', onclick: async () => { try { descargarPar(await J.api('excel.viajes', Object.assign({ logo: J.logoDataUrl }, rango), { texto: 'Armando la relación de viajes…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Descargar relación (Excel y PDF)')));
