@@ -18,22 +18,23 @@
 
   /* ======================= DOCUMENTOS ======================= */
   const docPrev = J.PANTALLAS.documentos;
-  const PEST = [['informes', 'Informes', 'informes'], ['repositorio', 'Repositorio TRD (checklist)', 'documentos'], ['formatos', 'Formatos JERL', 'documentos']];
-  J.PANTALLAS.documentos = async (m, pest) => {
+  const PEST = [['repositorio', 'Documentos de la obra (carpetas TRD)', 'documentos'], ['polizas', 'Pólizas y permisos', 'contractual'], ['formatos', 'Formatos para diligenciar', 'documentos'], ['informes', 'Informes', 'informes']];
+  J.PANTALLAS.documentos = async (m, pest, sub) => {
+    if (pest === 'polizas') { location.hash = '#/contractual/polizas'; return; }
     const visibles = PEST.filter(p => J.puede(p[2], 'V'));
     const viejas = ['SST', 'Técnica', 'Administrativa y financiera', 'Social', 'Ambiental', 'historial'];
     pest = pest || (visibles[0] || [])[0] || 'Técnica';
-    m.append(J.titulo('Documentos e informes'), el('p', { class: 'ayuda' }, 'Informes: se arman solos con lo que cargó cada dependencia entre la fecha A y la B. Repositorio TRD: todas las carpetas del proyecto con lo que ya tienen, lo que falta, lo que no aplica y lo que se vence. Formatos JERL: los formatos de calidad y seguimiento ya adaptados. Por dependencia: lo diligenciado en la app, como antes.'));
+    m.append(J.titulo('Documentos e informes'), el('p', { class: 'ayuda' }, 'Todo en un solo lugar. Documentos de la obra: cada carpeta del proyecto (TRD) con lo que ya tiene, lo que falta y lo que se vence; aquí se consulta, se descarga y se carga lo que llega de afuera. Pólizas y permisos: vigencias y alarmas. Formatos para diligenciar: los formatos JERL de cada área. Informes: el semanal en Excel y el mensual y el de cierre en Word y PDF. Ya generados: todo lo que la app ha descargado.'));
     m.append(el('div', { class: 'pestanas' }, visibles.map(([k, t]) => el('a', { href: '#/documentos/' + k, class: k === pest ? 'activo' : '' }, t)),
-      J.puede('documentos', 'V') ? ['Técnica', 'SST', 'Administrativa y financiera'].map(d => el('a', { href: '#/documentos/' + encodeURIComponent(d), class: d === pest ? 'activo' : '' }, 'Por dependencia: ' + d)) : '',
+
       J.puede('documentos', 'V') ? el('a', { href: '#/documentos/historial', class: pest === 'historial' ? 'activo' : '' }, 'Ya generados') : ''));
-    if (pest === 'informes') return pantallaInformes(m);
+    if (pest === 'informes') return J.pantallaInformes17 ? J.pantallaInformes17(m, sub) : pantallaInformes(m);
     if (pest === 'repositorio') return pantallaRepositorio(m);
     if (pest === 'formatos') return pantallaCatalogoFormatos(m);
     if (viejas.includes(pest) && docPrev) { const tmp = el('div', {}); await docPrev(tmp, pest); const hijos = [...tmp.children]; hijos.slice(3).forEach(h => m.append(h)); return; }
     m.append(el('div', { class: 'card' }, 'Pestaña no encontrada.'));
   };
-  J.PANTALLAS.informes = (m) => J.PANTALLAS.documentos(m, 'informes');
+  J.PANTALLAS.informes = (m, sub) => J.PANTALLAS.documentos(m, 'informes', sub);
 
   /* ---------------- INFORMES ---------------- */
   const lunes = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };

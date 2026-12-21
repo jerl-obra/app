@@ -8,8 +8,8 @@
   const MODS = [['inicio', 'Inicio (resumen ejecutivo y alertas)'], ['bitacora', 'Bitácora diaria'], ['fotos', 'Fotos (se toman dentro de cada módulo)'], ['personal', 'Personal y asistencia'], ['cantidades', 'Cantidades y mediciones'],
     ['cronograma', 'Cronograma (fechas reales)'], ['avance', 'Avance, planos, estudios y especificaciones'], ['actas', 'Actas de obra'], ['adicionales', 'Adicionales, no previstos y balance'], ['requisiciones', 'Requisiciones, cotizaciones y proveedores'],
     ['inventario', 'Inventario, traslados y equipos'], ['sst', 'SST'], ['documentos', 'Documentos (repositorio TRD)'], ['admin', 'Administrador'], ['facturas', 'Facturas'], ['caja', 'Caja menor'], ['viajes', 'Control de viajes (volqueta, mixer…)'],
-    ['contractual', 'Contractual: contrato, pólizas, permisos y SECOP'], ['correspondencia', 'Correspondencia (oficios enviados y recibidos)'], ['informes', 'Informes por rango de fechas'], ['cierre', 'Cierre del proyecto'],
-    ['pagos', 'Pagos, órdenes de pago y retenciones'], ['seguimiento', 'Seguimiento de interventoría (comparativo)'], ['calidad', 'Calidad (ensayos, concretos, aceros, no conformidades)'], ['social', 'Social'], ['ambiental', 'Ambiental'], ['comites', 'Comités y reuniones']];
+    ['contractual', 'Contractual: contrato, pólizas, permisos y SECOP'], ['correspondencia', 'Correspondencia (oficios enviados y recibidos)'], ['informes', 'Informes (semanal en Excel; mensual y de cierre en Word/PDF)'], ['cierre', 'Cierre del proyecto'],
+    ['pagos', 'Pagos, órdenes de pago y retenciones'], ['seguimiento', 'Seguimiento de interventoría (comparativo)'], ['calidad', 'Calidad (ensayos, concretos, aceros, no conformidades)'], ['social', 'Social'], ['ambiental', 'Ambiental'], ['comites', 'Comités y reuniones'], ['subcontratos', 'Subcontratos y actas a contratistas']];
   J.MODS16 = MODS;
   const DESC_MOD = { inicio: 'Resumen de la obra y las alertas de cada persona.', bitacora: 'Bitácora del día con clima, actividades por frente y fotos.', personal: 'Trabajadores, asistencia diaria, horas y seguridad social.',
     contractual: 'Contrato, actas de inicio, otrosíes, suspensiones, pólizas con sus vencimientos, permisos y control de SECOP.', correspondencia: 'Oficios: el área redacta, el residente revisa, el representante legal firma y el apoyo administrativo envía.',
@@ -17,7 +17,7 @@
     cierre: 'Checklist de cierre: actas de recibo y entrega, paz y salvos, pólizas, liquidación y revisión del archivo.', informes: 'Informe semanal, mensual o de cualquier periodo, armado con lo que cargó cada dependencia.',
     calidad: 'Formatos JERL de calidad: vaciados, ensayos, slump, muestras, aceros, esquemas y no conformidades.', social: 'Atención al público, socialización con la comunidad y actas de vecindad.', ambiental: 'Fichas ambientales y seguimiento al plan de manejo.',
     comites: 'Actas de comité de obra y de reunión.', documentos: 'Repositorio por carpetas TRD con checklist, vigencias y formatos.', facturas: 'Facturas de compra y su cruce con requisiciones (avisa por correo al Asistente administrativo).',
-    admin: 'Usuarios, proyectos, permisos y configuración.' };
+    admin: 'Usuarios, proyectos, permisos y configuración.', subcontratos: 'Contratos de JERL con sus contratistas (ítems, anticipo, retegarantía) y las actas de obra que se les pagan.' };
   const rangoTxt = () => J.rangoActivo() ? (J.rango.etiqueta || ((J.rango.desde ? fechaCO(J.rango.desde) : 'inicio') + ' – ' + (J.rango.hasta ? fechaCO(J.rango.hasta) : 'hoy'))) : 'Todo';
   const lunes = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
 
@@ -107,10 +107,11 @@
     Object.keys(g).map(k => el('optgroup', { label: k === 'Ambos' ? 'Obra e interventoría' : 'Solo ' + k.toLowerCase() }, g[k].map(r => el('option', { value: r, selected: r === val }, r))))); };
 
   P.usuarios = async (c, adm) => {
-    const [r, pl] = await Promise.all([J.api('usuarios.listar'), J.api('proyectos.listar')]);
+    const [r, pl, cg] = await Promise.all([J.api('usuarios.listar'), J.api('proyectos.listar'), J.api('cargos.listar').catch(() => ({ cargos: [] }))]);
+    J._cargos = cg.cargos || [];
     c.append(el('p', { class: 'ayuda' }, 'Cada persona tiene su usuario y clave, y uno o varios proyectos a cargo con un rol en cada uno (por ejemplo, Residente en una obra y Director de interventoría en otra). Solo ve los proyectos que tiene asignados. Al crearla se da una clave temporal que debe cambiar en el primer ingreso. Los usuarios no se borran: se desactivan.'));
     if (adm) c.append(el('button', { class: 'btn', onclick: () => editarUsuario({}, pl.proyectos) }, '+ Nuevo usuario'));
-    c.append(J.tabla([{ t: 'Usuario', k: 'usuario' }, { t: 'Nombre', k: 'nombre' }, { t: 'Rol general', k: 'rol' }, { t: 'Proyectos (rol en cada uno)', f: x => x.rol === 'Administrador' ? 'Todos' : (x.proyectos || []).map(a => a.id + ' (' + a.rol + ')').join(' · ') || el('span', { class: 'mal' }, 'Sin proyecto') },
+    c.append(J.tabla([{ t: 'Usuario', k: 'usuario' }, { t: 'Nombre', k: 'nombre' }, { t: 'Cargo (organigrama)', f: x => { const c = (J._cargos || []).find(z => String(z.n) === String(x.cargoOrg)); return c ? (c.n ? c.n + '. ' : '') + c.cargo : ''; } }, { t: 'Rol general', k: 'rol' }, { t: 'Proyectos (rol en cada uno)', f: x => x.rol === 'Administrador' ? 'Todos' : (x.proyectos || []).map(a => a.id + ' (' + a.rol + ')').join(' · ') || el('span', { class: 'mal' }, 'Sin proyecto') },
       { t: 'Correo', k: 'correo' }, { t: 'Activo', f: x => String(x.activo) === 'true' ? 'Sí' : 'No' }, { t: 'Último ingreso', f: x => (x.ultimoIngreso || '').replace('T', ' ').slice(0, 16) }],
       r.usuarios, { click: adm ? x => editarUsuario(x, pl.proyectos) : null }));
   };
@@ -126,8 +127,14 @@
     pintarP();
     const cont = el('div', { class: 'form' },
       J.campo('Usuario (para ingresar)', J.inp('text', d.usuario, v => d.usuario = v), 'Letras y números, sin espacios. Ej.: vpinzon.'), J.campo('Nombre completo', J.inp('text', d.nombre, v => d.nombre = v)),
-      J.campo('Cédula', J.inp('text', d.cedula, v => d.cedula = v)), J.campo('Cargo', J.sel([''].concat(J.st.cargos.map(c => c.nombre)), d.cargo, v => d.cargo = v), 'Cargo que aparece en las firmas.'),
-      J.campo('Rol general', selRol(d.rol, v => { d.rol = v; pintarP(); }, true), 'Rol por defecto. En cada proyecto puede tener otro (abajo). El rol define qué ve, registra o aprueba (Permisos por rol).'),
+      J.campo('Cédula', J.inp('text', d.cedula, v => d.cedula = v)),
+      J.campo('Cargo en el organigrama de JERL', J.sel([{ v: '', t: '— Sin cargo del organigrama (personal de obra o externo) —' }].concat((J._cargos || []).map(c => ({ v: String(c.n), t: (c.n ? c.n + '. ' : '') + c.cargo + ' — ' + c.funcion }))), String(d.cargoOrg || ''), v => {
+        d.cargoOrg = v; const c = (J._cargos || []).find(z => String(z.n) === v);
+        if (c && !d.id) { d.rol = c.rol; d.proyectos.forEach(a => a.rol = c.rol); const sg = cont.querySelector('select[data-rolg]'); if (sg) sg.value = c.rol; pintarP(); J.aviso('Rol sugerido para el cargo: ' + c.rol + '. Puede cambiarlo abajo.', 'verde'); }
+        else if (c) J.aviso('El rol que corresponde a este cargo es "' + c.rol + '". Si quiere, cámbielo abajo (rol general y rol en cada proyecto).', 'naranja'); }),
+        'Organigrama V3. Al elegir el cargo se sugiere el rol de la app (lo que ve, registra y aprueba). Los cargos con línea punteada en el organigrama (externos o por confirmar) también están aquí.'),
+      J.campo('Cargo (texto en las firmas)', J.sel([''].concat(J.st.cargos.map(c => c.nombre)), d.cargo, v => d.cargo = v), 'Cargo que aparece debajo de la firma en los documentos.'),
+      J.campo('Rol general', (() => { const x = selRol(d.rol, v => { d.rol = v; pintarP(); }, true); x.setAttribute('data-rolg', '1'); return x; })(), 'Rol por defecto. En cada proyecto puede tener otro (abajo). El rol define qué ve, registra o aprueba (Permisos por rol).'),
       J.campo('Correo', J.inp('email', d.correo, v => d.correo = v), 'Para recibir las alertas (y, si es Asistente administrativo, el aviso de cada factura cargada).'), J.campo('Teléfono', J.inp('tel', d.telefono, v => d.telefono = v)),
       el('h3', {}, 'Proyectos a cargo'), el('p', { class: 'ayuda' }, 'Marque los proyectos de esta persona y su rol en cada uno. Solo verá esos proyectos.'), zonaP,
       d.id ? J.campo('Activo', J.sel([{ v: 'true', t: 'Sí' }, { v: 'false', t: 'No (no puede ingresar)' }], String(d.activo), v => d.activo = v === 'true')) : J.campo('Clave temporal', J.inp('text', '', v => d.clave = v), 'Mínimo 6 caracteres. Entréguela a la persona; deberá cambiarla al ingresar.'));
@@ -174,6 +181,7 @@
   async function editarProyecto(p, lista) {
     const nuevo = !p, d = { id: p ? p.id : '', nombre: p ? p.nombre : '', estado: p ? p.estado || 'Activo' : 'Activo', datos: JSON.parse(JSON.stringify(p ? p.datos || {} : {})), encuesta: JSON.parse(JSON.stringify(p ? p.encuesta || {} : {})) };
     const D = d.datos, f = (k, l, t, ay) => J.campo(l, J.inp(t || 'text', D[k], v => D[k] = v, { step: 'any' }), ay);
+    const docs = {};
     const cont = el('div', { class: 'form' },
       el('h3', {}, '1. Datos del proyecto'),
       J.campo('Identificador corto', J.inp('text', d.id, v => d.id = v, { disabled: !nuevo }), 'Letras y números, sin espacios (ej.: YOL26, SBARB). No se puede cambiar después. Se usa en los nombres de las fotos.'),
@@ -186,11 +194,18 @@
       el('div', { class: 'fila-in' }, f('sigla', 'Sigla (3 letras)', 'text', 'Para el código TRD (ej.: YOL). Puede quedar vacío hasta que JERL la defina.'), f('anio', 'Año (2 dígitos)', 'text', 'Ej.: 26.')),
       f('enlace', 'Enlace de la carpeta de Drive o repositorio (opcional)', 'url', 'Si el proyecto ya tiene carpeta, pegue aquí su enlace y compártala con la cuenta de la app como editor: las carpetas TRD, fotos y documentos quedarán allí. Si lo deja vacío, la app crea la carpeta dentro de "JERL - Gestión de Obra".'),
       el('h3', {}, '2. Preguntas base (encuesta de diagnóstico)'), el('p', { class: 'ayuda' }, 'Con estas respuestas la app define la TRD (obra o interventoría), qué carpetas aplican, qué módulos se activan y qué documentos se exigen. Se pueden corregir después.'),
-      J.formEncuesta(lista.encuesta, d.encuesta, false));
+      J.formEncuesta(lista.encuesta, d.encuesta, false),
+      el('h3', {}, '3. Documentos de consulta (opcional)'),
+      el('p', { class: 'ayuda' }, 'Si ya los tiene, cárguelos aquí: quedan en su carpeta TRD y en el Inicio, en "Documentos de consulta", para que todos los del proyecto los abran rápido. También se pueden cargar después desde el Inicio.'),
+      ...[['contrato', 'Contrato firmado'], ['polizas', 'Pólizas'], ['presupuesto', 'Presupuesto'], ['programacion', 'Programación (cronograma)']].map(([k, t]) => J.campo(t, el('input', { type: 'file', onchange: e => { docs[k] = e.target.files[0]; } }), k === 'polizas' ? 'PDF de la póliza. Las fechas de cada amparo se registran en Contrato y pólizas (para las alarmas).' : 'PDF, Excel o Word (máximo 8 MB).')));
     const ok = await J.modal(nuevo ? 'Nuevo proyecto' : 'Editar proyecto ' + d.id, cont, [{ t: 'Cancelar', v: false, c: 'sec' }, { t: nuevo ? 'Crear proyecto y carpetas' : 'Guardar', v: async () => {
       if (!d.encuesta.E1) { J.aviso('Responda al menos la pregunta E1 (Obra o Interventoría).', 'naranja'); return false; }
       ['valor', 'plazo'].forEach(k => { if (D[k] !== '' && D[k] !== undefined) D[k] = Number(D[k]); });
-      try { const r = await J.api('proyecto.guardar', { proyecto: d }, { texto: nuevo ? 'Creando el proyecto y sus carpetas TRD en Drive…' : 'Guardando…' }); J.aviso(nuevo ? 'Proyecto creado con ' + r.carpetas + ' carpetas TRD. Ahora asigne las personas en Usuarios.' : 'Proyecto guardado.', 'verde'); return true; } catch (e) { J.aviso(e.message, 'rojo'); return false; } } }]);
+      try { const r = await J.api('proyecto.guardar', { proyecto: d }, { texto: nuevo ? 'Creando el proyecto y sus carpetas TRD en Drive…' : 'Guardando…' });
+        const idP = String(d.id || '').trim().toUpperCase();
+        for (const k of Object.keys(docs)) { const fl = docs[k]; if (!fl) continue;
+          try { const b64 = await new Promise((ok2, mal) => { const fr = new FileReader(); fr.onload = () => ok2(fr.result); fr.onerror = mal; fr.readAsDataURL(fl); });
+            await J.api('consulta.cargar', { proyecto: idP, k, archivo: b64, nombre: fl.name, mime: fl.type, fecha: J.hoy() }, { texto: 'Cargando ' + fl.name + '…' }); } catch (e2) { J.aviso('No se pudo cargar ' + fl.name + ': ' + e2.message, 'rojo'); } } J.aviso(nuevo ? 'Proyecto creado con ' + r.carpetas + ' carpetas TRD. Ahora asigne las personas en Usuarios.' : 'Proyecto guardado.', 'verde'); return true; } catch (e) { J.aviso(e.message, 'rojo'); return false; } } }]);
     if (ok) { if (!nuevo && d.id === J.st.config.proyecto.id) await J._arrancar(); J.ir('#/admin/proyectos'); }
   }
 
@@ -279,13 +294,13 @@
     await proyPrev(c, adm);
     const p = JSON.parse(JSON.stringify(J.st.config.proyecto)), inf = p.informes = p.informes || { diaSemanal: 'Lunes', diaMensual: 5 };
     const f = (o, k, l, t, ay) => J.campo(l, J.inp(t || 'text', o[k], v => o[k] = v, { step: 'any', disabled: !adm }), ay);
-    const caja = el('div', {}, el('h3', {}, 'Datos para formatos, oficios e informes (v1.6)'), el('p', { class: 'ayuda' }, 'Se llenan solos en los formatos JERL, oficios e informes. Tipo de proyecto: ' + (p.tipo || 'Obra') + ' (se cambia en Administrador → Proyectos).'),
+    const caja = el('div', {}, el('h3', {}, 'Datos para formatos, oficios e informes'), el('p', { class: 'ayuda' }, 'Se llenan solos en los formatos JERL, oficios e informes. Tipo de proyecto: ' + (p.tipo || 'Obra') + ' (se cambia en Administrador → Proyectos).'),
       el('div', { class: 'fila-in' }, f(p, 'entidad', 'Entidad contratante o cliente'), f(p, 'supervisor', 'Supervisor de la entidad'), f(p, 'representanteLegal', 'Representante legal')),
       el('div', { class: 'fila-in' }, f(p, 'sigla', 'Sigla TRD'), f(p, 'anio', 'Año TRD (2 dígitos)'), f(p, 'valor', 'Valor del contrato', 'number'), f(p, 'plazo', 'Plazo (días)', 'number')),
       el('div', { class: 'fila-in' }, J.campo('Día de entrega del informe semanal', J.sel(['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'], inf.diaSemanal, v => inf.diaSemanal = v), 'La app avisa 3 días antes si no se ha generado.'),
         f(inf, 'diaMensual', 'Día del mes de entrega del informe mensual', 'number', 'La app avisa 3 días antes.')));
     if (adm) caja.append(el('button', { class: 'btn', onclick: async () => { inf.diaMensual = Number(inf.diaMensual) || 5; ['valor', 'plazo'].forEach(k => { if (p[k] !== '' && p[k] !== undefined) p[k] = Number(p[k]); });
-      try { await J.api('config.guardar', { clave: 'proyecto', valor: p }); J.st.config.proyecto = Object.assign(J.st.config.proyecto, p); J.aviso('Guardado', 'verde'); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Guardar datos v1.6'));
+      try { await J.api('config.guardar', { clave: 'proyecto', valor: p }); J.st.config.proyecto = Object.assign(J.st.config.proyecto, p); J.aviso('Guardado', 'verde'); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Guardar estos datos'));
     c.prepend(caja);
   };
 
