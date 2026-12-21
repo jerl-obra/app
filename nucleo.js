@@ -3,7 +3,9 @@
   'use strict';
   const { el, esc, fechaCO } = window.FORM;
   const SERVIDOR = (window.JERL_CONFIG || {}).servidor || '';
-  const J = window.JERL = { st: null, token: sessionStorage.getItem('jerl_token') || '', vistaComo: sessionStorage.getItem('jerl_vista') || '' };
+  const lsG = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+  const J = window.JERL = { st: null, token: sessionStorage.getItem('jerl_token') || '', vistaComo: sessionStorage.getItem('jerl_vista') || '', proyecto: lsG('jerl_proy'),
+    rango: (() => { try { return JSON.parse(sessionStorage.getItem('jerl_rango')) || null; } catch (e) { return null; } })() };
   const $ = s => document.querySelector(s);
   J.$ = $; J.el = el; J.esc = esc; J.fechaCO = fechaCO;
   J.hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -85,7 +87,7 @@
   /* ---------- servidor ---------- */
   async function llamar(accion, p) {
     if (!SERVIDOR.startsWith('http')) throw new Error('Falta configurar la dirección del servidor en config.js');
-    const r = await fetch(SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ accion, token: J.token }, J.vistaComo ? { verComo: J.vistaComo } : {}, p || {})) });
+    const r = await fetch(SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ accion, token: J.token }, J.proyecto ? { proyecto: J.proyecto } : {}, J.vistaComo ? { verComo: J.vistaComo } : {}, p || {})) });
     const j = await r.json();
     if (!j.ok) { const e = new Error(j.error || 'Error del servidor'); e.servidor = true; e.sesion = j.sesion === false; throw e; }
     return j;
@@ -94,11 +96,18 @@
   /* v1.5 · Memoria corta de consultas: al volver a una pantalla vista hace poco se muestra al instante.
    * Cualquier guardado, firma o cambio borra esta memoria, así lo que se ve siempre incluye lo último que se hizo en este equipo. */
   const LECTURAS = new Set(['registros.listar', 'registros.obtener', 'cronograma.datos', 'facturas.cruce', 'inventario.listar', 'fotos.listar', 'fotos.miniaturas', 'mediciones.listar', 'balance.base',
-    'documentos.catalogo', 'documentos.listar', 'caja.resumen', 'sst.cumplimiento', 'asistencia.obtener', 'asistencia.mes', 'borradores.mios', 'homologaciones.obtener', 'viajes.resumen']);
+    'documentos.catalogo', 'documentos.listar', 'caja.resumen', 'sst.cumplimiento', 'asistencia.obtener', 'asistencia.mes', 'borradores.mios', 'homologaciones.obtener', 'viajes.resumen',
+    'trd.checklist', 'contrato.estado', 'cierre.estado', 'pagos.resumen', 'seguimiento.comparativo', 'correspondencia.control', 'proyectos.listar']);
   const memo = new Map(), VIGENCIA = 45000;
   J.olvidarConsultas = () => memo.clear();
+  /* v1.6 · Rango de fechas (periodo) que se aplica a las listas de toda la app mientras esté activo. No se aplica dentro de un formulario abierto. */
+  const CON_RANGO = new Set(['registros.listar', 'fotos.listar', 'documentos.catalogo', 'correspondencia.control', 'seguimiento.comparativo']);
+  J.rangoActivo = () => !!(J.rango && (J.rango.desde || J.rango.hasta));
+  const enLista = () => !/\/(nuevo|[0-9a-f]{16}|\d{4}-\d\d-\d\d)(\/|$)/.test(location.hash);
   J.api = async (accion, p, op = {}) => {
-    const clave = LECTURAS.has(accion) && !op.fresco ? accion + '|' + JSON.stringify(p || {}) + '|' + (J.vistaComo || '') : '';
+    if (CON_RANGO.has(accion) && J.rangoActivo() && !op.sinRango && enLista() && p && !p.desde && !p.hasta && !p.id && !p.registroId && !p.prefijo && !p.item) p = Object.assign({}, p, { desde: J.rango.desde || '', hasta: J.rango.hasta || '' });
+    else if (CON_RANGO.has(accion) && J.rangoActivo() && !op.sinRango && enLista() && !p) p = { desde: J.rango.desde || '', hasta: J.rango.hasta || '' };
+    const clave = LECTURAS.has(accion) && !op.fresco ? accion + '|' + JSON.stringify(p || {}) + '|' + (J.vistaComo || '') + '|' + (J.proyecto || '') : '';
     if (clave) { const m = memo.get(clave); if (m && Date.now() - m.t < (accion === 'fotos.miniaturas' ? 600000 : VIGENCIA)) return JSON.parse(m.v); }
     else if (accion !== 'inicio') memo.clear();
     try {
@@ -139,8 +148,16 @@
   setInterval(J.enviarCola, 30000);
 
   /* ---------- sesión ---------- */
-  J.salir = (expiro) => { sessionStorage.removeItem('jerl_token'); sessionStorage.removeItem('jerl_vista'); J.vistaComo = ''; J.token = ''; J.st = null; if (expiro) J.aviso('La sesión expiró. Ingrese de nuevo.', 'naranja'); location.hash = ''; J.pantallaIngreso(); };
-  J.cargarInicio = async () => { J.st = await J.api('inicio', {}, { texto: 'Cargando la obra…' }); return J.st; };
+  J.salir = (expiro) => { sessionStorage.removeItem('jerl_token'); sessionStorage.removeItem('jerl_vista'); J.vistaComo = ''; memo.clear(); J.token = ''; J.st = null; if (expiro) J.aviso('La sesión expiró. Ingrese de nuevo.', 'naranja'); location.hash = ''; J.pantallaIngreso(); };
+  J.cargarInicio = async () => {
+    const pr = J.rangoActivo() ? { desde: J.rango.desde || '', hasta: J.rango.hasta || '' } : {};
+    J.st = await J.api('inicio', pr, { texto: 'Cargando la obra…' });
+    if (J.st && J.st.config && J.st.config.proyecto && J.st.config.proyecto.id && !J.vistaComo) { J.proyecto = J.st.config.proyecto.id; try { localStorage.setItem('jerl_proy', J.proyecto); } catch (e) { } }
+    return J.st;
+  };
+  /** v1.6: cambiar de proyecto (cada usuario ve solo los suyos). */
+  J.cambiarProyecto = async (id) => { J.proyecto = id; try { localStorage.setItem('jerl_proy', id); } catch (e) { } memo.clear(); location.hash = '#/inicio'; await J._arrancar(); };
+  J.ponerRango = (r) => { J.rango = r && (r.desde || r.hasta) ? r : null; try { if (J.rango) sessionStorage.setItem('jerl_rango', JSON.stringify(J.rango)); else sessionStorage.removeItem('jerl_rango'); } catch (e) { } memo.clear(); if (J._pintarCabecera && J.st && J.st.config) try { J._pintarCabecera(); } catch (e) { } };
 
   /* ---------- descargas ---------- */
   J.descargar = (arch) => {
@@ -241,8 +258,8 @@
     return true;
   };
   /* Documento: arma el HTML y lo pide al servidor en PDF o Word. */
-  J.generarDoc = async (modulo, registro, html, nombre, formato, subcarpeta) => {
-    const r = await J.api('documento.generar', { modulo, registroId: registro ? registro.id : '', html, nombre, formato, subcarpeta }, { texto: 'Generando ' + (formato === 'docx' ? 'Word' : 'PDF') + '…' });
+  J.generarDoc = async (modulo, registro, html, nombre, formato, subcarpeta, extra) => {
+    const r = await J.api('documento.generar', Object.assign({ modulo, registroId: registro ? registro.id : '', html, nombre, formato, subcarpeta }, extra || {}), { texto: 'Generando ' + (formato === 'docx' ? 'Word' : 'PDF') + '…' });
     J.descargar(r); J.aviso('Documento guardado en el repositorio de la obra y descargado.', 'verde');
   };
 })();

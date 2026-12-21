@@ -636,7 +636,9 @@
 
 
   /* ======================= v1.5 · CONTROL DE VIAJES (vale de volqueta / camioneta) — uso de la Ing. Residente ======================= */
-  const TIPOS_VEH = ['Volqueta', 'Camioneta', 'Otro'];
+  const TIPOS_VEH = ['Volqueta', 'Camioneta', 'Mixer', 'Otro'];
+  const CLASES_VJ = ['Salida de material (retiro)', 'Ingreso de material'];
+  const MATERIALES_BASE = ['Escombros', 'Tierra', 'Material sobrante', 'Concreto premezclado', 'Triturado', 'Arena', 'Recebo', 'Agregados'];
   J.PANTALLAS.viajes = async (m, id) => {
     if (id) return verViaje(m, id);
     const r = await J.api('registros.listar', { tipo: 'viaje' }), l = r.registros.filter(x => x.estado !== 'Anulado');
@@ -667,7 +669,7 @@
     const de = (base || ult || {}).datos || {};
     const bk = J.borrador({ tipo: 'viaje', id: reg && reg.id, titulo: reg ? 'Vale de viaje No. ' + reg.consecutivo : 'Nuevo vale de viaje' });
     const d = bk.inicial(reg ? reg.datos : { fecha: J.hoy(), codigoFormato: de.codigoFormato || '', versionFormato: de.versionFormato || '',
-      tipoVehiculo: base ? de.tipoVehiculo : 'Volqueta', marca: base ? de.marca || '' : '', placa: base ? de.placa || '' : '', conductor: base ? de.conductor || '' : '',
+      clase: base ? de.clase || CLASES_VJ[0] : CLASES_VJ[0], tipoVehiculo: base ? de.tipoVehiculo : 'Volqueta', marca: base ? de.marca || '' : '', placa: base ? de.placa || '' : '', conductor: base ? de.conductor || '' : '',
       cargueLugar: base ? de.cargueLugar || '' : (J.st.config.proyecto.nombre || ''), material: base ? de.material || '' : '', volumen: base ? de.volumen : '', horaCargue: '', distancia: base ? de.distancia : '',
       descargueLugar: base ? de.descargueLugar || '' : '', horaDescargue: '', observaciones: '', item: base ? de.item || '' : '', despachadoPor: J.st.yo.nombre, recibidoPor: base ? de.recibidoPor || '' : '' });
     const ro = J.soloLectura(reg, 'viajes') || !J.puede('viajes', 'R');
@@ -676,14 +678,15 @@
     const f = el('div', { class: 'card form' });
     const C = (lab, k, tipo, ay, extra) => J.campo(lab, J.inp(tipo || 'text', d[k], v => d[k] = v, Object.assign({ disabled: ro }, extra || {})), ay);
     const materiales = [...new Set((await J.api('registros.listar', { tipo: 'viaje' }, { silencio: true })).registros.map(x => (x.datos || {}).material).filter(Boolean))];
-    const dl = el('datalist', { id: 'dl-mat' }, materiales.map(x => el('option', { value: x })));
+    const dl = el('datalist', { id: 'dl-mat' }, [...new Set(MATERIALES_BASE.concat(materiales))].map(x => el('option', { value: x })));
     const pintar = () => {
       f.innerHTML = '';
       f.append(dl, el('h2', {}, 'Datos del vale'),
         el('div', { class: 'fila-in' }, C('Fecha', 'fecha', 'date', 'Día del viaje.'), C('Código del formato', 'codigoFormato', 'text', 'Código del formato en el sistema de gestión de JERL (lo define JERL). Se copia del último vale.'),
           C('Versión del formato', 'versionFormato', 'text', 'Versión y fecha del formato (lo define JERL).')),
+        J.campo('Clase de control', J.sel(CLASES_VJ, d.clase || CLASES_VJ[0], v => d.clase = v), 'Salida = retiro de escombros, tierra o sobrantes (volqueta, camioneta) · Ingreso = material que llega a la obra (mixer de concreto, triturado, arena…). En la relación de viajes se separan.'),
         el('h3', {}, 'Datos del vehículo'),
-        el('div', { class: 'fila-in' }, J.campo('Tipo de vehículo', J.sel(TIPOS_VEH, d.tipoVehiculo, v => d.tipoVehiculo = v), 'Volqueta = carga pesada de escombros o tierra · Camioneta = cargas pequeñas · Otro = cualquier otro vehículo (escríbalo en marca o modelo).'),
+        el('div', { class: 'fila-in' }, J.campo('Tipo de vehículo', J.sel(TIPOS_VEH, d.tipoVehiculo, v => d.tipoVehiculo = v), 'Volqueta = carga pesada de escombros, tierra o triturado · Camioneta = cargas pequeñas · Mixer = concreto premezclado · Otro = cualquier otro vehículo (escríbalo en marca o modelo).'),
           C('Marca o modelo', 'marca'), C('Placa No.', 'placa', 'text', 'Se guarda en mayúsculas.'), C('Conductor', 'conductor', 'text', 'Nombre de quien maneja el vehículo.')),
         el('h3', {}, 'Cargue'),
         el('div', { class: 'fila-in' }, C('Localización del cargue', 'cargueLugar', 'text', 'Dónde se carga (por defecto, la obra).'), J.campo('Tipo de material', J.inp('text', d.material, v => d.material = v, { disabled: ro, list: 'dl-mat' }), 'Qué se transporta (escombros, tierra, sobrantes…). Se sugieren los materiales ya usados.'),

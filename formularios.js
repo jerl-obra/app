@@ -6,7 +6,8 @@
     trab: 'Elija el trabajador de la lista de la obra. Si no aparece, SST debe registrarlo en Personal.', doc: 'Se llena solo al elegir el trabajador.', cargo: 'Se llena solo al elegir el trabajador.',
     obra: 'Proyecto actual (se llena solo).', frente: 'Elija el frente de trabajo.', usuario: 'Su nombre (se llena solo con el usuario que diligencia).', consecutivo: 'Lo asigna la app al guardar.',
     firma: 'Toque "Firmar" y firme con el dedo. La firma queda con nombre, fecha y hora.', x: 'Marque si aplica.', item: 'Elija el ítem del presupuesto.', curso: 'Se llena solo con el nivel y vencimiento del curso de alturas.',
-    equipo: 'Elija el equipo del inventario: se llenan solos el serial, si es propio o alquilado, el proveedor, la devolución pactada y la garantía. Si no está en el inventario, escríbalo.'
+    equipo: 'Elija el equipo del inventario: se llenan solos el serial, si es propio o alquilado, el proveedor, la devolución pactada y la garantía. Si no está en el inventario, escríbalo.',
+    pdato: 'Se llena solo con el dato del proyecto (Administrador → Proyectos). Si aquí debe ir otro dato, corríjalo.'
   };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const fechaCO = s => { if (!s) return ''; const p = String(s).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -40,7 +41,7 @@
       if (a.es === 'Sí' && a.fin && !a.devuelto && a.fin < (ctx.fecha || '')) window.JERL.aviso(e.descripcion + ': el alquiler debía devolverse el ' + fechaCO(a.fin) + '.', 'naranja');
     }
     const ayuda = (txt) => el('div', { class: 'ayuda' }, txt);
-    const valorDefecto = c => c.t === 'obra' ? (ctx.proyecto && ctx.proyecto.nombre) : c.t === 'usuario' ? ctx.usuario && ctx.usuario.nombre : c.t === 'f' && /fecha/i.test(c.l) && !/ingreso|armado|mantenimiento|fabricaci|vence|límite|cierre|fin prevista/i.test(c.l) ? ctx.fecha : c.def;
+    const valorDefecto = c => c.t === 'pdato' ? ((ctx.proyecto && ctx.proyecto[c.k]) || '') : c.t === 'obra' ? (ctx.proyecto && ctx.proyecto.nombre) : c.t === 'usuario' ? ctx.usuario && ctx.usuario.nombre : c.t === 'f' && /fecha/i.test(c.l) && !/ingreso|armado|mantenimiento|fabricaci|vence|límite|cierre|fin prevista/i.test(c.l) ? ctx.fecha : c.def;
 
     function control(c, obj, clave, alCambiar) {
       if (obj[clave] === undefined) { const d = valorDefecto(c); if (d !== undefined && d !== null) obj[clave] = d; }

@@ -54,7 +54,7 @@
       fotos = (await J.api('fotos.listar', { registroId: op.registroId }, { silencio: true })).fotos;
       caja.innerHTML = '';
       caja.append(el('h2', {}, (op.titulo || 'Fotos de evidencia') + (op.obligatorio ? ' (obligatoria)' : ' (opcional)') + ' · ' + fotos.length),
-        el('p', { class: 'ayuda' }, (op.ayuda ? op.ayuda + ' ' : '') + 'Las fotos se toman aquí y quedan guardadas en este mismo documento: salen en su anexo fotográfico y en Drive, en la carpeta de ' + (DEP_MOD[op.modulo] || 'Técnica') + '. Llevan marca de agua (logo, obra, fecha y hora, GPS y quién la tomó).' + (op.obligatorio ? ' Sin al menos una foto, la app no deja firmar.' : '')));
+        el('p', { class: 'ayuda' }, (op.ayuda ? op.ayuda + ' ' : '') + 'Las fotos se toman aquí y quedan guardadas en este mismo documento: salen en su anexo fotográfico y en Drive, en la carpeta TRD que le corresponde. Llevan marca de agua (logo, obra, fecha y hora, GPS y quién la tomó).' + (op.obligatorio ? ' Sin al menos una foto, la app no deja firmar.' : '')));
       if (op.obligatorio && !fotos.length) caja.append(el('p', { class: 'chip bad' }, 'Falta la foto de evidencia'));
       if (!op.soloLectura && J.puede(op.modulo, 'R')) {
         const itemsDe = () => J.st.items;   // v1.5: todos los ítems del presupuesto

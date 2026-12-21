@@ -3,7 +3,10 @@
   'use strict';
   const J = window.JERL, { el, esc, fechaCO } = J, $ = J.$;
   const MENU = [['inicio', 'Inicio'], ['bitacora', 'Bitácora diaria'], ['personal', 'Personal y asistencia'], ['cantidades', 'Cantidades'], ['avance', 'Cronograma y avance'],
-    ['actas', 'Actas de obra'], ['adicionales', 'Adicionales y no previstos'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario y traslados'], ['viajes', 'Control de viajes'], ['facturas', 'Facturas'], ['caja', 'Caja menor'], ['sst', 'SST'], ['documentos', 'Documentos'], ['admin', 'Administrador']];
+    ['actas', 'Actas de obra'], ['adicionales', 'Adicionales y no previstos'], ['seguimiento', 'Seguimiento de interventoría'], ['calidad', 'Calidad'], ['requisiciones', 'Requisiciones'], ['inventario', 'Inventario y traslados'], ['viajes', 'Control de viajes'],
+    ['facturas', 'Facturas'], ['caja', 'Caja menor'], ['pagos', 'Pagos y retenciones'], ['sst', 'SST'], ['ambiental', 'Ambiental'], ['social', 'Social'], ['comites', 'Comités y reuniones'], ['correspondencia', 'Correspondencia'],
+    ['contractual', 'Contractual y pólizas'], ['cierre', 'Cierre del proyecto'], ['documentos', 'Documentos e informes'], ['informes', 'Informes'], ['admin', 'Administrador']];
+  J.MENU = MENU;
   J.PANTALLAS = {};
   const main = () => $('#main');
 
@@ -41,7 +44,7 @@
     $('#proyecto').textContent = J.st.config.proyecto.nombre;
     $('#usuario').textContent = J.st.yo.nombre + ' · ' + J.st.yo.rol;
     const nav = $('#nav'); nav.innerHTML = '';
-    MENU.forEach(([k, t]) => { if (J.puede(k, 'V')) nav.append(el('a', { href: '#/' + k, 'data-m': k, onclick: () => document.body.classList.remove('menu-abierto') }, t)); });
+    MENU.forEach(([k, t]) => { if (J.puede(k, 'V') && !(k === 'informes' && J.puede('documentos', 'V'))) nav.append(el('a', { href: '#/' + k, 'data-m': k, onclick: () => document.body.classList.remove('menu-abierto') }, t)); });
     nav.append(el('a', { href: '#', onclick: e => { e.preventDefault(); cambiarClave(false); } }, 'Cambiar mi clave'), el('a', { href: '#', onclick: e => { e.preventDefault(); J.salir(); } }, 'Salir'));
     J.estadoRed(); J.contarCola(); J.enviarCola();
     if (!location.hash || location.hash === '#') location.hash = '#/inicio'; else ruta();
@@ -52,9 +55,11 @@
     const [, m, a, b] = (location.hash.replace(/^#\/?/, '#/').split('/'));
     const mod = m || 'inicio';
     document.querySelectorAll('#nav a').forEach(x => x.classList.toggle('activo', x.dataset.m === mod));
-    if (!J.puede(mod, 'V') || !J.PANTALLAS[mod]) { main().innerHTML = ''; main().append(el('div', { class: 'card' }, 'No tiene permiso para ver este módulo.')); return; }
+    const permitido = mod === 'formatos' ? J.puede(a, 'V') : J.puede(mod, 'V');   // v1.6: los formatos JERL se abren con el permiso del módulo de su área
+    if (!permitido || !J.PANTALLAS[mod]) { main().innerHTML = ''; main().append(el('div', { class: 'card' }, 'No tiene permiso para ver este módulo.')); return; }
     main().innerHTML = ''; window.scrollTo(0, 0);
-    try { await J.PANTALLAS[mod](main(), a ? decodeURIComponent(a) : '', b ? decodeURIComponent(b) : ''); }
+    const c3 = location.hash.split('/')[4];
+    try { await J.PANTALLAS[mod](main(), a ? decodeURIComponent(a) : '', b ? decodeURIComponent(b) : '', c3 ? decodeURIComponent(c3) : ''); }
     catch (e) { console.error(e); main().append(el('div', { class: 'card error' }, 'Error: ' + e.message)); }
   }
   addEventListener('hashchange', ruta);
@@ -102,7 +107,7 @@
       k('Avance ejecutado', J.pct(a.ejecutado), 'Programado a hoy: ' + J.pct(a.programado) + ' · ' + sm[1], sm[0]),
       k('Obra ejecutada', J.money(a.valorEjecutado), 'Falta: ' + J.money(a.valorFaltante) + ' de ' + J.money(a.costoDirecto) + ' (costo directo)'),
       k('Personal en obra hoy', String(pe.hoy.asiste), pe.hoy.registrada ? 'NA ' + pe.hoy.noAsiste + ' · P ' + pe.hoy.permiso + ' · I ' + pe.hoy.incapacidad + ' · B ' + pe.hoy.baja : 'Asistencia de hoy sin registrar', pe.hoy.registrada ? '#1E2124' : '#E8710A'),
-      k('Personal esta semana', String(pe.semana.personas), pe.semana.horasHombre + ' horas-hombre · promedio ' + pe.semana.promedioDia + ' personas/día (desde ' + fechaCO(e.semanaDesde) + ')'),
+      k(e.rango && e.rango.personalizado ? 'Personal en el periodo' : 'Personal esta semana', String(pe.semana.personas), pe.semana.horasHombre + ' horas-hombre · promedio ' + pe.semana.promedioDia + ' personas/día (del ' + fechaCO(e.semanaDesde) + ' al ' + fechaCO(e.hoy) + ')'),
       k('Actividades', a.terminados + ' / ' + e.items.length + ' terminadas', a.enEjecucion + ' en ejecución · ' + a.sinIniciar + ' sin iniciar · ' + a.atrasados + ' atrasadas', a.atrasados ? '#D32F2F' : '#2E7D32'),
       k('Cumplimiento plan SST (mes)', J.pct(e.sst.pct), e.sst.incumplidos ? e.sst.incumplidos + ' incumplimiento(s) · ' + e.sst.pendientes + ' pendientes' : 'Sin incumplimientos · ' + e.sst.pendientes + ' pendientes', colPct(e.sst.pct)),
       k('Bitácora de hoy', bi.hoy, bi.climaHoy ? 'Clima: ' + ['manana', 'tarde', 'noche'].map(x => CLIMA_TXT[bi.climaHoy[x]] || '—').join(' / ') + (bi.alturasHoy ? ' · Hay trabajo en alturas' : '') : 'Clima sin registrar', bi.hoy === 'Aprobada' || bi.hoy === 'Con Vo.Bo.' ? '#2E7D32' : bi.hoy === 'Cerrada' ? '#C9A100' : '#E8710A'),
@@ -123,7 +128,7 @@
         fila('Personas distintas esta semana', pe.semana.personas), fila('Horas-hombre esta semana', pe.semana.horasHombre), fila('Promedio de personas por día', pe.semana.promedioDia),
         fila('Seguridad social vencida', pe.ssVencida), fila('Curso de alturas vencido', pe.alturasVencido)]),
         cargos.length ? el('div', { class: 'chips' }, cargos.map(c => el('span', { class: 'chip' }, c + ': ' + pe.hoy.porCargo[c]))) : ''),
-      el('div', { class: 'card' }, el('h2', {}, 'Clima y bitácora (semana)'), tabla([fila('Eventos de lluvia', bi.lluviaSemana.eventos), fila('Días con lluvia', bi.lluviaSemana.dias), fila('Horas perdidas por lluvia', bi.lluviaSemana.horasPerdidas),
+      el('div', { class: 'card' }, el('h2', {}, 'Clima y bitácora (' + (e.rango && e.rango.personalizado ? 'periodo' : 'semana') + ')'), tabla([fila('Eventos de lluvia', bi.lluviaSemana.eventos), fila('Días con lluvia', bi.lluviaSemana.dias), fila('Horas perdidas por lluvia', bi.lluviaSemana.horasPerdidas),
         fila('Precipitación en obra (mm)', bi.lluviaSemana.precipObra), fila('Bitácoras sin cerrar esta semana', bi.sinCerrarSemana.length ? bi.sinCerrarSemana.map(fechaCO).join(', ') : 'Ninguna'), fila('Fotos tomadas esta semana', e.fotosSemana)])),
       el('div', { class: 'card' }, el('h2', {}, 'Económico'), tabla([fila('Costo directo contratado', J.money(a.costoDirecto)), fila('Actas elaboradas / aprobadas', ec.actas + ' / ' + ec.actasAprobadas), fila('Última acta', ec.ultimaActa || '—'),
         fila('Facturado (costo directo)', J.money(ec.facturadoCD) + ' · ' + J.pct(ec.pctFacturado)), fila('Facturado con AIU e IVA', J.money(ec.facturadoTotal)),
