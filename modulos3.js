@@ -102,10 +102,25 @@
     if (actual === 'cruce') {
       card.append(el('p', { class: 'ayuda' }, 'Estados: Completo = pedido, facturado y recibido coinciden · Sin factura = pedido y aún sin factura · Falta por facturar = se facturó menos de lo pedido · Facturado completo · falta firmar el recibido = la factura está completa pero en la requisición aún no se firma el recibido en obra · Facturado de más = se facturó más de lo pedido · Llegó menos / más de lo facturado = lo recibido en obra no coincide con la factura. Rojo = diferencia para revisar · naranja = pendiente · verde = completo.'));
       if (!c.requisiciones.length) card.append(el('p', {}, 'No hay requisiciones.'));
-      c.requisiciones.slice().reverse().forEach(r => card.append(el('h3', {}, 'Requisición No. ' + r.consecutivo + ' · ' + fechaCO(r.fecha) + ' · ', J.chipEstado(r.estado)),
+      // v1.8.1: filtro de pendientes y botón para registrar la factura desde el material que la necesita
+      const pendFac = x => Math.max(0, Math.round((x.pedida - x.facturada) * 10000) / 10000);
+      const FILTROS = [{ v: 'todo', t: 'Todas las líneas' }, { v: 'pend', t: 'Solo pendientes y diferencias (naranja y rojo)' }, { v: 'sinfac', t: 'Solo lo que falta por facturar' }, { v: 'dif', t: 'Solo diferencias (rojo)' }];
+      const filtro = J._filtroCruce || 'pend';
+      const pasa = x => filtro === 'todo' || (filtro === 'pend' && x.nivel !== 'ok') || (filtro === 'sinfac' && pendFac(x) > 0 && x.nivel !== 'ok') || (filtro === 'dif' && x.nivel === 'dif');
+      const puedeFac = J.puede('facturas', 'R');
+      const facturar = (r, ls) => { J._facturaPre = ls.map(x => ({ reqId: r.id, reqNo: r.consecutivo, idx: x.idx, descripcion: x.descripcion, und: x.und, cantidad: pendFac(x), vu: '', pendiente: pendFac(x) })); J.ir('#/facturas/nueva'); };
+      card.append(el('div', { class: 'fila-in' }, J.campo('Mostrar', J.sel(FILTROS, filtro, v => { J._filtroCruce = v; J.ir('#/facturas/ver/cruce'); }), 'Por defecto se ven solo los materiales que necesitan algo (factura, recibido o revisión). "Todas las líneas" muestra también los completos.')));
+      const visibles = c.requisiciones.slice().reverse().map(r => ({ r, ls: r.lineas.filter(pasa) })).filter(x => x.ls.length);
+      if (c.requisiciones.length && !visibles.length) card.append(el('p', { class: 'chip ok' }, filtro === 'todo' ? 'No hay líneas.' : 'Todo al día: no hay materiales con este filtro.'));
+      visibles.forEach(({ r, ls }) => { const porFacturar = ls.filter(x => pendFac(x) > 0 && x.nivel !== 'ok');
+        card.append(el('div', { class: 'barra' }, el('h3', { style: 'margin:0' }, 'Requisición No. ' + r.consecutivo + ' · ' + fechaCO(r.fecha) + ' · ', J.chipEstado(r.estado)),
+          J.puede('requisiciones', 'V') ? el('a', { class: 'btn mini sec', href: '#/requisiciones/' + r.id, title: 'Abre la requisición: cantidades recibidas, fotos de lo que llegó y firmas' }, 'Ver requisición y fotos de lo que llegó') : '',
+          puedeFac && porFacturar.length > 1 ? el('button', { class: 'btn mini', onclick: () => facturar(r, porFacturar) }, 'Registrar factura con los ' + porFacturar.length + ' pendientes') : ''),
         J.tabla([{ t: 'Área', k: 'area' }, { t: 'Descripción', k: 'descripcion' }, { t: 'Und', k: 'und' }, { t: 'Pedida', f: x => J.num(x.pedida, 4), c: 'num' },
           { t: 'Recibida', f: x => x.recibida === null ? 'Pendiente' : J.num(x.recibida, 4), c: 'num' }, { t: 'Facturada', f: x => J.num(x.facturada, 4), c: 'num' }, { t: 'Valor facturado', f: x => J.money(x.valor), c: 'num' },
-          { t: 'Facturas', f: x => x.facturas.join(', ') }, { t: 'Estado', f: x => el('span', { class: 'chip', style: 'color:#fff;background:' + (x.nivel === 'dif' ? '#D32F2F' : x.nivel === 'pendiente' ? '#E8710A' : '#2E7D32') }, x.estado) }], r.lineas)));
+          { t: 'Facturas', f: x => x.facturas.join(', ') }, { t: 'Estado', f: x => el('span', { class: 'chip', style: 'color:#fff;background:' + (x.nivel === 'dif' ? '#D32F2F' : x.nivel === 'pendiente' ? '#E8710A' : '#2E7D32') }, x.estado) },
+          { t: 'Acción', f: x => puedeFac && pendFac(x) > 0 && x.nivel !== 'ok' ? el('button', { class: 'btn mini', title: 'Abre una factura nueva con este material ya puesto', onclick: () => facturar(r, [x]) }, 'Registrar factura') :
+            x.recibida === null && x.facturada > 0 && J.puede('requisiciones', 'V') ? el('a', { class: 'btn mini sec', href: '#/requisiciones/' + r.id }, 'Firmar recibido') : '' }], ls)); });
     }
     if (actual === 'nopedido') card.append(el('p', { class: 'ayuda' }, 'Líneas de factura que no corresponden a ninguna requisición (fletes, ajustes, materiales no pedidos). Revíselas con Compras.'),
       J.tabla([{ t: 'Factura', f: x => x.factura + (x.numero ? ' (' + x.numero + ')' : '') }, { t: 'Proveedor', k: 'proveedor' }, { t: 'Descripción', k: 'descripcion' }, { t: 'Und', k: 'und' }, { t: 'Cantidad', f: x => J.num(x.cantidad, 4), c: 'num' }, { t: 'Valor', f: x => J.money(x.valor), c: 'num' }], c.noPedido));
@@ -124,6 +139,9 @@
     m.append(J.titulo(reg ? 'Factura ' + reg.consecutivo : 'Nueva factura', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/facturas' }, 'Volver')));
     const zonaB = el('div', {}); m.append(zonaB);
     const pendientes = [];
+    // v1.8.1: llega desde "Registrar factura" del cruce con los materiales ya puestos
+    if (!reg && J._facturaPre) { J._facturaPre.forEach(l => { if (!d.lineas.some(x => x.reqId === l.reqId && x.idx === l.idx)) d.lineas.push(l); }); J._facturaPre = null;
+      m.append(el('div', { class: 'card' }, el('p', { class: 'chip ok' }, 'Ya quedaron puestos los materiales pendientes de la requisición No. ' + d.lineas.filter(l => l.reqNo).map(l => l.reqNo).filter((v, i, a) => a.indexOf(v) === i).join(', ') + '. Ajuste la cantidad a lo que dice la factura, escriba el valor unitario, el proveedor y el número, y suba la factura.'))); }
     if (!reg && editable) { const lst = el('div', { class: 'chips' });
       m.append(el('div', { class: 'card' }, el('h2', {}, '1. Escanee o fotografíe la factura'), el('p', { class: 'ayuda' }, 'Empiece por aquí: "Escanear documento" deja la factura en blanco y negro, más legible. También puede subir el PDF de la factura electrónica. Queda guardada con la factura y su traza (quién, cuándo, dónde). Luego llene los datos con la factura a la vista.'),
         J.botonesSoporte(a => { pendientes.push(a); lst.append(el('span', { class: 'chip ok' }, '✓ ' + a.name)); }, { multiple: true }), lst)); }
