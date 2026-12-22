@@ -92,7 +92,7 @@
     if (c.includes('maestro')) return 'Maestros'; if (c.includes('oficial') || c.includes('soldador') || c.includes('operario')) return 'Oficiales'; if (c.includes('ayudante')) return 'Ayudantes'; return 'Otros'; };
   function resumenPersonal(filas) {
     const cat = {}; CATS.forEach(c => cat[c] = 0);
-    const est = { 'Asiste': 0, 'No asiste': 0, 'Permiso': 0, 'Incapacidad': 0, 'Baja': 0 };
+    const est = { 'Asiste': 0, 'No asiste': 0, 'Permiso': 0, 'Incapacidad': 0, 'Baja': 0, 'Traslado': 0 };
     (filas || []).forEach(f => { if (f.estado === 'Asiste') cat[categoria(f.cargo)]++; if (est[f.estado] !== undefined) est[f.estado]++; });
     return { cat, est, total: (filas || []).length };
   }

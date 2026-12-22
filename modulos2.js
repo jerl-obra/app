@@ -333,7 +333,7 @@
       { t: 'Fotos', f: x => el('button', { class: 'btn mini sec', onclick: e => { e.stopPropagation(); J.verFotosInventario(x); } }, 'Ver') },
       { t: 'Recepción', f: x => x.recepcion === 'Sí' ? 'Sí' : J.puede('inventario', 'A') ? el('button', { class: 'btn mini', onclick: async e => { e.stopPropagation(); await J.api('inventario.confirmar', { id: x.id }); J.ir('#/inventario'); } }, 'Confirmar recibido') : 'Pendiente' }],
       r.inventario, { click: J.puede('inventario', 'R') ? x => nuevoElemento(x) : null }));
-    m.append(el('h2', {}, 'Traslados y bajas'), J.tabla([{ t: 'No.', k: 'consecutivo' }, { t: 'Fecha', f: x => fechaCO(x.fecha) }, { t: 'Tipo', f: x => x.datos.tipoMov }, { t: 'Origen → destino', f: x => (x.datos.origen || '') + ' → ' + (x.datos.destino || '') },
+    m.append(el('h2', {}, 'Traslados y bajas'), J.tabla([{ t: 'No.', k: 'consecutivo' }, { t: 'Fecha', f: x => fechaCO(x.fecha) }, { t: 'Tipo', f: x => x.datos.tipoMov }, { t: 'Origen → destino', f: x => (x.datos.origen || '') + (/^Baja/.test(x.datos.tipoMov || '') ? '' : ' → ' + (x.datos.destino || '')) + (x.datos.destinoId === 'P:' + J.st.config.proyecto.id && x.proyecto !== J.st.config.proyecto.id ? ' (llega a esta obra)' : '') },
       { t: 'Estado', f: x => J.chipEstado(x.estado) }], tr.registros, { click: x => J.ir('#/inventario/traslado/' + x.id) }));
     m.append(el('h2', {}, 'Kardex (últimos movimientos)'), J.tabla([{ t: 'Fecha', f: x => fechaCO(x.fecha) }, { t: 'Descripción', k: 'descripcion' }, { t: 'Movimiento', k: 'movimiento' }, { t: 'Cant.', k: 'cantidad', c: 'num' },
       { t: 'Desde', k: 'desde' }, { t: 'Hacia', k: 'hacia' }, { t: 'Soporte', k: 'soporte' }, { t: 'Registró', k: 'registro' }], r.kardex.slice(0, 100)));
@@ -348,51 +348,97 @@
     const ok = await J.modal(x ? 'Editar elemento' : 'Nuevo elemento', cont, [{ t: 'Cancelar', v: false, c: 'sec' }, { t: 'Guardar', v: async () => { try { await J.api('inventario.guardar', { elemento: d }); return true; } catch (e) { J.aviso(e.message, 'rojo'); return false; } } }]);
     if (ok) J.ir('#/inventario');
   }
+  // v1.8: traslado con lugares de toda la empresa (obras, interventorías y bodegas), necesidad, forma de traslado, relato de hechos,
+  // fotos de salida y de llegada, firma de quien autoriza (compras o director) y de quien recibe en el destino.
+  const FORMAS_TR = ['Vehículo de la empresa', 'Vehículo contratado', 'Transportador (empresa de transporte)', 'A mano / a pie', 'Otro'];
   async function verTraslado(m, id) {
     let reg = null, flujo = null;
     if (id && id !== 'nuevo') { const r = await J.api('registros.obtener', { id, conFirmas: true }); reg = r.registro; flujo = r.flujo; }
-    const inv = (await J.api('inventario.listar', {}, { silencio: true })).inventario;
-    // v1.5: líneas de requisiciones aprobadas (un material pedido puede llegar por traslado desde otra obra)
+    const P = J.st.config.proyecto.id, general = J.puede('inventarioGeneral', 'R');
+    let lugares = []; try { lugares = (await J.api('proyectos.nombres', {}, { silencio: true })).lugares || []; } catch (e) { lugares = [{ id: 'P:' + P, nombre: J.st.config.proyecto.nombre }]; }
+    const invPropio = (await J.api('inventario.listar', {}, { silencio: true })).inventario;
+    let invGen = null; const invDe = async (lug) => { if (lug === 'P:' + P) return invPropio; if (!general) return []; if (!invGen) invGen = (await J.api('invgen.listar', {}, { silencio: true })).inventario; return invGen.filter(x => x.lugar === lug); };
     const reqLineas = [];
     if (J.puede('requisiciones', 'V')) { try { (await J.api('registros.listar', { tipo: 'requisicion' }, { silencio: true })).registros.filter(q => (q.firmas || {}).aprobo && q.estado !== 'Anulado')
       .forEach(q => (q.datos.lineas || []).forEach((l, i) => reqLineas.push({ v: 'REQ:' + q.id + ':' + i, t: 'Req. No. ' + q.consecutivo + ' · ' + l.descripcion + ' · ' + (l.aprobada !== undefined && l.aprobada !== '' ? l.aprobada : l.cantidad) + ' ' + (l.und || ''), q, l, i }))); } catch (e) { } }
     const bk = J.borrador({ tipo: 'traslado', id: reg && reg.id, titulo: reg ? 'Traslado / baja ' + reg.consecutivo : 'Nuevo traslado o baja' });
-    const d = bk.inicial(reg ? reg.datos : { tipoMov: 'Traslado entre obras', origen: '', destino: J.st.config.proyecto.nombre, lineas: [] }), ed = !reg || !J.soloLectura(reg, 'inventario');
-    const puedeLlegada = !!(reg && !(reg.firmas || {}).recibe && reg.estado !== 'Anulado' && J.puede('inventario', 'R'));
+    const dDef = { tipoMov: 'Traslado entre obras', origenId: 'P:' + P, destinoId: '', lineas: [] };
+    if (!reg && general && J._origenTraslado) { dDef.origenId = J._origenTraslado; J._origenTraslado = null; }
+    const d = bk.inicial(reg ? reg.datos : dDef), ed = !reg || !J.soloLectura(reg, 'inventario');
+    const fi = reg ? reg.firmas || {} : {}, baja = () => /^Baja/.test(d.tipoMov || ''), antiguo = reg && !d.origenId && !d.origenExterno;
+    const puedeLlegada = !!(reg && fi.autoriza && !fi.recibe && reg.estado !== 'Anulado' && J.puede('inventario', 'R'));
+    let inv = d.origenExterno ? [] : await invDe(d.origenId || 'P:' + P);
     m.append(J.titulo(reg ? 'Traslado / baja ' + reg.consecutivo : 'Nuevo traslado o baja', reg ? J.chipEstado(reg.estado) : '', el('a', { class: 'btn sec', href: '#/inventario' }, 'Volver')));
+    m.append(el('div', { class: 'card' }, el('p', { class: 'ayuda' }, 'Cómo funciona: 1) La Ing. Residente de la obra de origen registra el traslado, toma las fotos de lo que sale y firma "Registra y entrega". 2) El encargado de compras (o el director de proyectos) revisa y firma "Autoriza". 3) Quien recibe en el destino (residente o almacenista; en una bodega, compras) toma las fotos de lo que llegó y firma "Recibe": en ese momento el inventario cambia de lugar y queda en el kárdex de las dos partes. Las bajas se aplican cuando se autorizan.')));
     const caja = el('div', { class: 'card form' });
+    const opLug = (filtro) => [{ v: '', t: '— Elija —' }].concat(lugares.filter(filtro).map(l => ({ v: l.id, t: (l.tipo === 'Bodega' ? 'Bodega · ' : l.tipo + ' · ') + l.nombre })));
+    const dis = (x, ok) => { x.disabled = !ok; return x; };
     const pintar = () => {
       caja.innerHTML = '';
-      caja.append(J.campo('Tipo de movimiento', J.sel(['Traslado entre obras', 'Baja por daño', 'Baja por pérdida o hurto', 'Baja por fin de vida útil', 'Préstamo'], d.tipoMov, v => { d.tipoMov = v; pintar(); }), 'Traslado = pasa de una obra a otra · Baja por daño = ya no sirve · Pérdida o hurto · Fin de vida útil = se gastó · Préstamo = sale y debe volver.'),
-        el('div', { class: 'fila-in' }, J.campo('Obra de origen', J.inp('text', d.origen, v => d.origen = v, { disabled: !ed })), J.campo('Obra de destino', J.inp('text', d.destino, v => d.destino = v, { disabled: !ed })),
-          J.campo('Requisición No.', J.inp('text', d.requisicion, v => d.requisicion = v, { disabled: !ed }), 'Se llena solo si elige un material de una requisición.'),
-          J.campo('Vehículo / placa (opcional)', J.inp('text', d.placa, v => d.placa = v, { disabled: !(ed || puedeLlegada) }), 'Si aún no se sabe, déjelo vacío. Cuando llegue, escríbalo aquí: queda guardado al firmar "Recibe".'),
-          J.campo('Conductor (opcional)', J.inp('text', d.conductor, v => d.conductor = v, { disabled: !(ed || puedeLlegada) }), 'Si aún no se sabe, déjelo vacío y complételo al recibir.')));
+      caja.append(J.campo('Tipo de movimiento', dis(J.sel(['Traslado entre obras', 'Préstamo', 'Baja por daño', 'Baja por pérdida o hurto', 'Baja por fin de vida útil'], d.tipoMov, v => { d.tipoMov = v; pintar(); }), ed), 'Traslado = pasa de un lugar a otro (obra, interventoría o bodega) · Préstamo = sale y debe volver · Baja por daño = ya no sirve · Pérdida o hurto · Fin de vida útil = se gastó.'));
+      if (antiguo) caja.append(el('p', { class: 'chip' }, 'Registro de la versión anterior: ' + (d.origen || '') + ' → ' + (d.destino || '')));
+      else {
+        const fila = el('div', { class: 'fila-in' });
+        if (!baja() && ed && !reg) fila.append(J.campo('¿De dónde viene?', J.sel([{ v: 'app', t: 'De una obra o bodega de JERL que está en la app' }, { v: 'ext', t: 'De un lugar que no está en la app (obra antigua, proveedor, préstamo de un tercero)' }], d.origenExterno !== undefined ? 'ext' : 'app', async v => { if (v === 'ext') { d.origenExterno = ''; d.destinoId = 'P:' + P; inv = []; } else { delete d.origenExterno; d.origenId = 'P:' + P; inv = await invDe(d.origenId); } d.lineas = []; pintar(); }), 'Si viene de fuera de la app, los artículos se escriben como nuevos y entran al inventario del destino al recibirlos.'));
+        if (d.origenExterno !== undefined) fila.append(J.campo('Lugar de origen', J.inp('text', d.origenExterno, v => d.origenExterno = v, { disabled: !ed, placeholder: 'Ej.: Hospital San Jorge' })));
+        else fila.append(J.campo(baja() ? 'Lugar donde está' : 'Lugar de origen', dis(J.sel(opLug(l => general || l.id === 'P:' + P), d.origenId || '', async v => { d.origenId = v; d.lineas = []; inv = await invDe(v); pintar(); }), ed && general), general ? 'Como encargado de compras puede trasladar desde cualquier obra o bodega.' : 'Su obra. Lo que está en otra obra lo traslada el residente de esa obra.'));
+        if (!baja()) fila.append(J.campo('Lugar de destino', dis(J.sel(opLug(l => l.id !== d.origenId), d.destinoId || '', v => d.destinoId = v), ed && d.origenExterno === undefined), 'Obra, interventoría o bodega a la que llega. Allá lo recibe el residente o el almacenista (en una bodega, el encargado de compras).'),
+          J.campo('Sitio dentro del destino (opcional)', J.inp('text', d.sitioDestino, v => d.sitioDestino = v, { disabled: !(ed || puedeLlegada), placeholder: 'Ej.: Contenedor, bodega de obra' })));
+        caja.append(fila);
+      }
+      caja.append(J.campo(baja() ? 'Motivo de la baja (obligatorio)' : 'Necesidad del traslado (obligatoria)', el('textarea', { rows: 2, disabled: !ed, oninput: e => d.necesidad = e.target.value, placeholder: baja() ? 'Ej.: el motor se quemó y la reparación cuesta más que uno nuevo' : 'Ej.: se necesita en la obra destino para la demolición de la placa del piso 2' }, d.necesidad || ''), 'Por qué se hace el movimiento.'));
+      if (!baja()) caja.append(el('div', { class: 'fila-in' },
+        J.campo('Forma de traslado (obligatoria)', dis(J.sel([''].concat(FORMAS_TR), d.formaTraslado || '', v => { d.formaTraslado = v; pintar(); }), ed), 'Cómo se lleva: vehículo de la empresa, vehículo contratado, transportador, a mano u otro.'),
+        d.formaTraslado === 'Otro' ? J.campo('¿Cuál?', J.inp('text', d.formaOtra, v => d.formaOtra = v, { disabled: !ed })) : '',
+        J.campo('Vehículo / placa (opcional)', J.inp('text', d.placa, v => d.placa = v, { disabled: !(ed || puedeLlegada) }), 'Si aún no se sabe, complételo al recibir.'),
+        J.campo('Conductor o quien lo lleva (opcional)', J.inp('text', d.conductor, v => d.conductor = v, { disabled: !(ed || puedeLlegada) })),
+        d.tipoMov === 'Préstamo' ? J.campo('Fecha en que debe volver', J.inp('date', d.fechaDevolucion, v => d.fechaDevolucion = v, { disabled: !ed })) : '',
+        J.campo('Requisición No.', J.inp('text', d.requisicion, v => d.requisicion = v, { disabled: !ed }), 'Se llena solo si elige un material de una requisición.')));
       d.lineas.forEach((l, i) => caja.append(el('div', { class: 'fila' },
-        J.campo('Elemento', ed ? J.sel([{ v: '', t: 'Escribir uno nuevo (llega de otra obra)' }].concat(inv.map(x => ({ v: x.id, t: 'Inventario · ' + x.descripcion + ' · ' + x.cantidad + ' ' + x.und + ' · ' + x.ubicacion })), reqLineas.map(x => ({ v: x.v, t: x.t }))),
+        J.campo('Artículo', ed ? J.sel([{ v: '', t: d.origenExterno !== undefined ? 'Escribir el artículo que llega' : '— Elija un artículo del lugar de origen —' }].concat(inv.filter(x => x.estado !== 'Dado de baja').map(x => ({ v: x.id, t: x.descripcion + ' · ' + J.num(x.cantidad, 2) + ' ' + (x.und || '') + (x.ubicacion ? ' · ' + x.ubicacion : '') + (x.codigo ? ' · ' + x.codigo : '') })), d.origenExterno !== undefined ? reqLineas.map(x => ({ v: x.v, t: x.t })) : []),
           l.reqId ? 'REQ:' + l.reqId + ':' + l.reqIdx : (l.inventarioId || ''), v => {
             delete l.reqId; delete l.reqIdx; delete l.reqNo; l.inventarioId = '';
             if (v.startsWith('REQ:')) { const x = reqLineas.find(y => y.v === v); if (x) { l.reqId = x.q.id; l.reqIdx = x.i; l.reqNo = x.q.consecutivo; l.descripcion = x.l.descripcion; l.und = x.l.und; l.cantidad = x.l.aprobada !== undefined && x.l.aprobada !== '' ? x.l.aprobada : x.l.cantidad; if (!d.requisicion) d.requisicion = x.q.consecutivo; } }
-            else { l.inventarioId = v; const x = inv.find(y => y.id === v); if (x) { l.descripcion = x.descripcion; l.und = x.und; l.codigo = x.codigo; } }
-            pintar(); }, ) : el('div', { class: 'etq' }, l.descripcion + (l.reqNo ? ' · Req. No. ' + l.reqNo : ''))),
+            else { l.inventarioId = v; const x = inv.find(y => y.id === v); if (x) { l.descripcion = x.descripcion; l.und = x.und; l.codigo = x.codigo; l.cantidad = x.cantidad; l.estadoSale = x.estado; } }
+            pintar(); }) : el('div', { class: 'etq' }, l.descripcion + (l.reqNo ? ' · Req. No. ' + l.reqNo : ''))),
         l.reqNo && ed ? el('div', { class: 'chip ok' }, 'Material de la requisición No. ' + l.reqNo + ': en Facturas queda como "Llega por traslado" y no se pide factura por esa cantidad.') : '',
-        !l.inventarioId ? J.campo('Descripción', J.inp('text', l.descripcion, v => l.descripcion = v, { disabled: !ed })) : '', J.campo('Und', J.inp('text', l.und, v => l.und = v, { disabled: !ed })),
-        J.campo('Cantidad', J.inp('number', l.cantidad, v => l.cantidad = v, { disabled: !ed, step: 'any' })), J.campo('Estado al salir', J.sel(['', 'Bueno', 'Regular', 'Dañado'], l.estadoSale, v => l.estadoSale = v)),
-        J.campo('Estado al recibir', J.sel(['', 'Bueno', 'Regular', 'Dañado'], l.estadoRecibe, v => l.estadoRecibe = v)), J.campo('Observación / motivo de baja', J.inp('text', l.observacion, v => l.observacion = v)),
+        !l.inventarioId ? J.campo('Descripción', J.inp('text', l.descripcion, v => l.descripcion = v, { disabled: !ed })) : '', J.campo('Und', J.inp('text', l.und, v => l.und = v, { disabled: !ed || !!l.inventarioId })),
+        J.campo('Cantidad', J.inp('number', l.cantidad, v => l.cantidad = v, { disabled: !ed, step: 'any' }), l.inventarioId ? 'Si mueve solo una parte, escriba cuánto. El resto se queda en el origen.' : ''),
+        J.campo('Estado al salir', dis(J.sel(['', 'Bueno', 'Regular', 'Dañado'], l.estadoSale, v => l.estadoSale = v), ed)),
+        baja() ? '' : J.campo('Estado al recibir', dis(J.sel(['', 'Bueno', 'Regular', 'Dañado'], l.estadoRecibe, v => l.estadoRecibe = v), ed || puedeLlegada), 'Lo llena quien recibe.'),
+        J.campo('Observación del artículo', J.inp('text', l.observacion, v => l.observacion = v, { disabled: !(ed || puedeLlegada) })),
         ed ? el('button', { class: 'btn-x', onclick: () => { d.lineas.splice(i, 1); pintar(); } }, '×') : '')));
-      if (ed) caja.append(el('button', { class: 'btn sec mini', onclick: () => { d.lineas.push({ und: 'Und' }); pintar(); } }, '+ Agregar elemento'));
-      caja.append(J.campo('Observaciones', el('textarea', { rows: 2, oninput: e => d.observaciones = e.target.value }, d.observaciones || ''), 'Las fotos de lo que sale (y del daño, en las bajas) se toman abajo, en "Fotos del traslado".'));
+      if (ed) caja.append(el('button', { class: 'btn sec mini', onclick: () => { d.lineas.push({ und: 'Und' }); pintar(); } }, '+ Agregar artículo'));
+      caja.append(J.campo('Observación: relato de los hechos (obligatoria)', el('textarea', { rows: 3, disabled: !(ed || puedeLlegada), oninput: e => d.observaciones = e.target.value, placeholder: 'Cuente qué pasó: quién lo sacó, a qué hora, en qué estado iba, cómo se cargó, cualquier novedad en el camino o al llegar.' }, d.observaciones || ''), 'Las fotos de lo que sale se toman abajo, en "Fotos de salida"; las de lo que llega, en "Fotos de llegada".'));
     };
     const zonaB = el('div', {}); m.append(zonaB);
     pintar(); m.append(caja);
     if (ed && J.puede('inventario', 'R')) bk.vigilar(() => d, caja, zonaB);
+    const validar = () => {
+      if (!d.lineas.length) return 'Agregue al menos un artículo';
+      if (d.origenExterno !== undefined && !String(d.origenExterno).trim()) return 'Escriba el lugar de origen';
+      if (!baja() && !antiguo && !d.destinoId) return 'Elija el lugar de destino';
+      if (!String(d.necesidad || '').trim()) return baja() ? 'Escriba el motivo de la baja' : 'Escriba la necesidad del traslado';
+      if (!baja() && !d.formaTraslado) return 'Elija la forma de traslado';
+      if (!String(d.observaciones || '').trim()) return 'Escriba la observación con el relato de los hechos';
+      const mal = d.lineas.find(l => !(Number(l.cantidad) > 0) || (!l.inventarioId && !String(l.descripcion || '').trim())); if (mal) return 'Revise los artículos: cada uno con descripción y cantidad mayor que 0';
+      return '';
+    };
+    const datosEnvio = () => { const x = Object.assign({}, d); if (x.formaTraslado === 'Otro' && x.formaOtra) x.formaTraslado = 'Otro: ' + x.formaOtra; return x; };
     if (ed && J.puede('inventario', 'R')) m.append(el('div', { class: 'barra' }, el('button', { class: 'btn', onclick: async () => {
-      if (!d.lineas.length) return J.aviso('Agregue al menos un elemento', 'naranja');
-      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'traslado', fecha: reg ? reg.fecha : J.hoy(), datos: d } }); bk.limpiar(); J.ir('#/inventario/traslado/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
+      const e1 = validar(); if (e1) return J.aviso(e1, 'naranja');
+      try { const r = await J.api('registros.guardar', { registro: { id: reg && reg.id, tipo: 'traslado', fecha: reg ? reg.fecha : J.hoy(), datos: datosEnvio() } }); bk.limpiar(); J.aviso('Guardado. Tome las fotos de salida y firme "Registra y entrega".', 'verde'); J.ir('#/inventario/traslado/' + r.registro.id); } catch (e) { J.aviso(e.message, 'rojo'); }
     } }, 'Guardar'), J.botonEliminarBorrador(reg, '#/inventario')));
     if (reg) {
-      m.append(J.panelFotos({ registroId: reg.id, modulo: 'inventario', titulo: 'Fotos del traslado o baja', obligatorio: true, soloLectura: reg.estado === 'Anulado', tipo: 'Requisiciones y entregas', comentario: reg.consecutivo + ' · ' + d.tipoMov, ayuda: 'Foto de los elementos al salir (y del daño en las bajas). Obligatoria para firmar "Entrega".' }));
-      m.append(J.panelFlujo(reg, flujo, () => J.ir('#/inventario/traslado/' + id), async (p) => { if (p.clave === 'entrega' && !(await J.exigirFoto(reg.id))) return false; return d; }));
+      m.append(J.panelFotos({ registroId: reg.id, modulo: 'inventario', titulo: baja() ? 'Fotos del artículo (daño, estado)' : 'Fotos de salida (lo que se traslada)', obligatorio: true, soloLectura: reg.estado === 'Anulado' || !!fi.entrega, tipo: 'Requisiciones y entregas', comentario: reg.consecutivo + ' · salida · ' + d.tipoMov,
+        ayuda: 'Una o más fotos de los artículos al salir (y del daño, en las bajas). Obligatorias para firmar "Registra y entrega".' }));
+      if (!baja() && (fi.autoriza || fi.recibe)) m.append(J.panelFotos({ registroId: reg.id + ':llegada', modulo: 'inventario', titulo: 'Fotos de llegada (lo que se recibió)', obligatorio: true, soloLectura: reg.estado === 'Anulado' || !!fi.recibe, tipo: 'Requisiciones y entregas', comentario: reg.consecutivo + ' · llegada',
+        ayuda: 'Quien recibe toma una o más fotos de lo que llegó, como llegó. Obligatorias para firmar "Recibe".' }));
+      m.append(J.panelFlujo(reg, flujo, () => J.ir('#/inventario/traslado/' + id), async (p) => {
+        if (p.clave === 'entrega' && !(await J.exigirFoto(reg.id, 'Faltan las fotos de salida (obligatorias para firmar "Registra y entrega").'))) return false;
+        if (p.clave === 'recibe' && !(await J.exigirFoto(reg.id + ':llegada', 'Faltan las fotos de llegada (obligatorias para firmar "Recibe").'))) return false;
+        if (p.clave === 'entrega' || p.clave === 'recibe') { const e1 = validar(); if (e1 && !antiguo) { J.aviso(e1, 'naranja'); return false; } }
+        return datosEnvio(); }));
       m.append(el('div', { class: 'barra' }, el('button', { class: 'btn sec', onclick: async () => { try { descargarPar(await J.api('excel.inventario', { trasladoId: id }, { texto: 'Llenando el formato…' })); } catch (e) { J.aviso(e.message, 'rojo'); } } }, 'Descargar formato (Excel y PDF)')));
     }
   }

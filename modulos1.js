@@ -302,7 +302,17 @@
   };
 
   /* ---------------- PERSONAL Y ASISTENCIA ---------------- */
-  const ESTADOS = [['Asiste', 'Asiste'], ['No asiste', 'NA'], ['Permiso', 'P'], ['Incapacidad', 'I'], ['Baja', 'B']];
+  const ESTADOS = [['Asiste', 'Asiste'], ['No asiste', 'NA'], ['Permiso', 'P'], ['Incapacidad', 'I'], ['Baja', 'B'], ['Traslado', 'T']];
+  // v1.8: causa obligatoria para toda novedad distinta de "Asiste" y traslados de personal a otra obra
+  const AYUDA_CAUSA = { 'No asiste': 'Ej.: no se presentó y no avisó; avisó que no venía por calamidad doméstica.', 'Permiso': 'Ej.: cita médica de 8 a 10 a. m.; diligencia personal autorizada por el residente.',
+    'Incapacidad': 'Ej.: incapacidad por enfermedad general de 3 días (EPS). Guarde el soporte en el expediente del trabajador.', 'Baja': 'Ej.: terminación del contrato, renuncia, fin de la labor contratada.',
+    'Traslado': 'Ej.: se necesita en la otra obra para la demolición de la placa.' };
+  const TIPOS_TR = [['Temporal', 'Temporal: se va por unos días a la otra obra y vuelve. Escriba desde y hasta qué fecha. En esos días aparece en la asistencia de la otra obra.'],
+    ['Parcial', 'Parcial: solo una parte del día trabaja en la otra obra (el resto aquí). Escriba las horas que trabajó aquí.'],
+    ['Permanente', 'Permanente: se queda en la otra obra. Desde la fecha de traslado sale de esta asistencia y aparece en la de la obra destino, con todos sus procesos.']];
+  J.selD = (o, v, on, ro) => { const x = J.sel(o, v, on); x.disabled = !!ro; return x; };
+  let PROYS_ = null;
+  const proyectosDestino = async () => { if (!PROYS_) { try { PROYS_ = (await J.api('proyectos.nombres', {})).proyectos; } catch (e) { PROYS_ = (J.st.proyectos || []).map(p => ({ id: p.id, nombre: p.nombre })); } } return PROYS_.filter(p => p.id !== J.st.config.proyecto.id); };
   J.PANTALLAS.personal = async (m, sub) => {
     m.append(J.titulo('Personal y asistencia', el('a', { class: 'btn sec', href: '#/personal' }, 'Asistencia'), el('a', { class: 'btn sec', href: '#/personal/trabajadores' }, 'Trabajadores'),
       el('button', { class: 'btn sec', onclick: excelPersonal }, 'Control de personal (Excel)')));
@@ -311,22 +321,39 @@
     let fecha = J.hoy();
     const cont = el('div', {});
     let filas = [], reg = null;
+    let destinos = [];
     const cargar = async () => {
+      destinos = await proyectosDestino();
       const r = await J.api('asistencia.obtener', { fecha }); reg = r.registro;
       const previas = reg ? reg.datos.filas : [];
-      filas = J.trabajadoresActivos().map(t => { const n = J.FORM_nom(t), p = previas.find(x => x.documento === t.documento || x.nombre === n);
+      filas = J.trabajadoresActivos(fecha).map(t => { const n = J.FORM_nom(t), p = previas.find(x => x.documento === t.documento || x.nombre === n);
+        if (!p) { const tt = J.trasladoTemporalFuera(t, fecha); if (tt) return { nombre: n, documento: t.documento, cargo: t.cargo, estado: 'Traslado', tipoTraslado: 'Temporal', destinoProy: tt.hacia, desdeTraslado: tt.fecha, hastaTraslado: tt.hasta, causa: tt.causa }; }
         return p || { nombre: n, documento: t.documento, cargo: t.cargo, estado: '', entrada: j.entradaDefecto || '07:00', salida: j.salidaDefecto || '17:00', almuerzo: j.almuerzoDefecto ?? 60 }; });
       pintar();
     };
     const pintar = () => {
       cont.innerHTML = '';
       const cerrada = reg && reg.estado === 'Cerrada', ro = cerrada || !J.puede('personal', 'R');
-      cont.append(el('div', { class: 'card' }, el('p', { class: 'ayuda' }, 'Marque a cada trabajador: Asiste (con hora de entrada, salida y minutos de almuerzo, que no hacen parte de la jornada), NA = no asiste, P = permiso, I = incapacidad, B = baja o retiro. Si trabajó otras horas en otro proyecto, regístrelas para que las horas extra se calculen bien. Sin horario fijo: la app calcula las horas extra con la ley (42 h/semana, máx. 9 h ordinarias/día, nocturno 7 p. m.–6 a. m.).'),
+      cont.append(el('div', { class: 'card' }, el('p', { class: 'ayuda' }, 'Marque a cada trabajador: Asiste (con hora de entrada, salida y minutos de almuerzo, que no hacen parte de la jornada), NA = no asiste, P = permiso, I = incapacidad, B = baja o retiro, T = traslado a otra obra (temporal, parcial o permanente). Toda novedad distinta de Asiste exige escribir la causa. Si trabajó otras horas en otro proyecto, regístrelas para que las horas extra se calculen bien. Sin horario fijo: la app calcula las horas extra con la ley (42 h/semana, máx. 9 h ordinarias/día, nocturno 7 p. m.–6 a. m.).'),
         cerrada ? el('p', { class: 'chip bad' }, 'Asistencia cerrada. Para corregir, pida permiso temporal al administrador.') : ''));
       if (!filas.length) cont.append(el('div', { class: 'card' }, 'No hay trabajadores activos en esta obra. Regístrelos en "Trabajadores" o pida al administrador la carga masiva.'));
       filas.forEach(f => {
         const det = el('div', { class: 'det' });
-        const pintarDet = () => { det.innerHTML = ''; if (f.estado !== 'Asiste') return;
+        const pintarDet = () => { det.innerHTML = ''; if (!f.estado) return;
+          if (f.estado !== 'Asiste') {
+            det.append(J.campo('Causa de "' + f.estado + '" (obligatoria)', el('textarea', { rows: 2, disabled: ro, placeholder: 'Escriba por qué se marcó ' + f.estado, oninput: e => f.causa = e.target.value }, f.causa || ''), AYUDA_CAUSA[f.estado]));
+            if (f.estado !== 'Traslado') return;
+            const detT = el('div', { class: 'det' });
+            const pintarT = () => { detT.innerHTML = '';
+              if (f.tipoTraslado === 'Temporal') detT.append(J.campo('Desde', J.inp('date', f.desdeTraslado || fecha, v => f.desdeTraslado = v, { disabled: ro })), J.campo('Hasta (obligatoria)', J.inp('date', f.hastaTraslado, v => f.hastaTraslado = v, { disabled: ro }), 'Último día que trabaja en la otra obra.'));
+              if (f.tipoTraslado === 'Permanente') detT.append(J.campo('Fecha de traslado', J.inp('date', f.fechaTraslado || fecha, v => f.fechaTraslado = v, { disabled: ro }), 'Desde esta fecha deja de aparecer aquí y aparece en la obra destino (asistencia, SST, nómina y demás). Puede ser una fecha futura.'));
+              if (f.tipoTraslado === 'Parcial') detT.append(J.campo('Entrada aquí', J.inp('time', f.entrada, v => f.entrada = v, { disabled: ro })), J.campo('Salida aquí', J.inp('time', f.salida, v => f.salida = v, { disabled: ro })), J.campo('Almuerzo (min)', J.inp('number', f.almuerzo, v => f.almuerzo = v, { disabled: ro }))); };
+            if (f.tipoTraslado === 'Temporal' && !f.desdeTraslado) f.desdeTraslado = fecha;
+            if (f.tipoTraslado === 'Permanente' && !f.fechaTraslado) f.fechaTraslado = fecha;
+            det.append(J.campo('Tipo de traslado', J.selD([{ v: '', t: '— Elija —' }].concat(TIPOS_TR.map(x => ({ v: x[0], t: x[0] }))), f.tipoTraslado || '', v => { f.tipoTraslado = v; if (v === 'Temporal' && !f.desdeTraslado) f.desdeTraslado = fecha; if (v === 'Permanente' && !f.fechaTraslado) f.fechaTraslado = fecha; pintarT(); }, ro), TIPOS_TR.map(x => x[1]).join(' · ')),
+              J.campo('Obra destino', J.selD([{ v: '', t: '— Elija la obra —' }].concat(destinos.map(p => ({ v: p.id, t: p.nombre + ' (' + p.id + ')' }))), f.destinoProy || '', v => f.destinoProy = v, ro), 'Obra o interventoría a la que va el trabajador.'), detT);
+            pintarT(); return;
+          }
           det.append(J.campo('Entrada', J.inp('time', f.entrada, v => f.entrada = v, { disabled: ro })), J.campo('Salida', J.inp('time', f.salida, v => f.salida = v, { disabled: ro })),
             J.campo('Almuerzo (min)', J.inp('number', f.almuerzo, v => f.almuerzo = v, { disabled: ro })), J.campo('Horas en otro proyecto', J.inp('number', f.otras, v => f.otras = v, { disabled: ro, step: 'any' })),
             J.campo('De ellas nocturnas', J.inp('number', f.otrasNoct, v => f.otrasNoct = v, { disabled: ro, step: 'any' })), J.campo('Otro proyecto', J.inp('text', f.otroProy, v => f.otroProy = v, { disabled: ro }))); };
@@ -335,6 +362,10 @@
         cont.append(el('div', { class: 'card trab' }, el('div', {}, el('b', {}, f.nombre), el('small', {}, ' · ' + (f.cargo || '') + ' · ' + (f.documento || ''))), g, det));
       });
       const guardar = async (cerrar) => {
+        const sinCausa = filas.filter(f => f.estado && f.estado !== 'Asiste' && !String(f.causa || '').trim());
+        if (sinCausa.length) return J.aviso('Escriba la causa de: ' + sinCausa.map(f => f.nombre + ' (' + f.estado + ')').join(', ') + '. Solo "Asiste" no necesita justificación.', 'rojo');
+        const malT = filas.filter(f => f.estado === 'Traslado' && (!f.tipoTraslado || !f.destinoProy || (f.tipoTraslado === 'Temporal' && !f.hastaTraslado)));
+        if (malT.length) return J.aviso('Complete el traslado de: ' + malT.map(f => f.nombre).join(', ') + ' (tipo, obra destino y, si es temporal, hasta qué fecha).', 'rojo');
         const faltan = filas.filter(f => !f.estado).length;
         if (cerrar && faltan && !(await J.confirmar(faltan + ' trabajador(es) sin marcar quedarán fuera de la asistencia. ¿Cerrar de todas formas?'))) return;
         try { const r2 = await J.api('asistencia.guardar', { fecha, filas: filas.filter(f => f.estado), cerrar }, { cola: true, desc: 'Asistencia ' + fecha }); if (!r2.encolado) { J.aviso(cerrar ? 'Asistencia cerrada' : 'Asistencia guardada', 'verde'); cargar(); } }

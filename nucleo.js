@@ -248,7 +248,21 @@
   J.campo = (etq, ctl, ayuda) => el('div', { class: 'campo' }, el('label', {}, etq), ctl, ayuda ? el('div', { class: 'ayuda' }, ayuda) : '');
   J.sel = (opts, val, on) => el('select', { onchange: e => on(e.target.value) }, opts.map(o => typeof o === 'string' ? el('option', { value: o, selected: o === val }, o) : el('option', { value: o.v, selected: o.v === val }, o.t)));
   J.inp = (tipo, val, on, at) => el('input', Object.assign({ type: tipo, value: val ?? '', oninput: e => on(tipo === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value) }, at || {}));
-  J.trabajadoresActivos = () => (J.st.trabajadores || []).filter(t => t.estado !== 'Retirado' && (t.proyectos || []).includes(J.st.config.proyecto.id));
+  /* v1.8: trabajadores activos en una fecha, con los traslados de personal (temporal: en la obra destino durante las fechas; permanente: en la obra destino desde la fecha de traslado) */
+  J.enObra = (t, proy, f) => {
+    if (t.estado === 'Retirado' || !(t.proyectos || []).includes(proy)) return false;
+    const tl = (t.traslados || []).filter(z => z.tipo !== 'Parcial').slice().sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+    if (!tl.length) return true;
+    const ent = tl.filter(z => z.hacia === proy), sal = tl.filter(z => z.desde === proy && z.tipo === 'Permanente');
+    const ultEnt = ent.filter(z => z.tipo === 'Permanente' && z.fecha <= f).pop(), ultSal = sal.filter(z => z.fecha <= f).pop();
+    if (ultSal && (!ultEnt || ultEnt.fecha < ultSal.fecha)) return false;               // se fue de forma permanente
+    if (ultEnt) return true;                                                           // llegó de forma permanente
+    if (ent.some(z => z.tipo === 'Temporal' && z.fecha <= f && (!z.hasta || z.hasta >= f))) return true;   // está de paso
+    if (ent.length && ent.every(z => z.tipo === 'Temporal' || z.fecha > f) && !tl.some(z => z.desde === proy)) return false;   // solo está aquí por un traslado que no aplica en esta fecha
+    return true;
+  };
+  J.trasladoTemporalFuera = (t, f) => (t.traslados || []).find(z => z.tipo === 'Temporal' && z.desde === J.st.config.proyecto.id && z.fecha <= f && (!z.hasta || z.hasta >= f));
+  J.trabajadoresActivos = (fecha) => (J.st.trabajadores || []).filter(t => J.enObra(t, J.st.config.proyecto.id, fecha || J.hoy()));
   J.ctxFormulario = (extra) => Object.assign({ proyecto: J.st.config.proyecto, trabajadores: J.trabajadoresActivos(), items: J.st.items, frentes: J.st.config.frentes, usuario: J.st.yo, fecha: J.hoy(), logo: J.logoDataUrl, equipos: J.st.equipos || [] }, extra || {});
   J.estadoRed = estadoRed;
   /* Sube las firmas pendientes dentro de los datos de un formulario (antes de guardar). */
